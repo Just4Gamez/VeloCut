@@ -966,7 +966,11 @@ async function main() {
   await loadFonts('./fonts/');
   player = new Player($('#preview'), $('#mediaHost'));
   tl = new Timeline($('#timeline'));
-  player.onTime = t => { $('#tNow').textContent = fmtTime(t); if (player.playing) tl.setTime(t); };
+  const dbg = /[?&]semak\b/.test(location.search);
+  player.onTime = t => {
+    $('#tNow').textContent = fmtTime(t) + (dbg ? ' [' + (player.actx?.state || '-') + ' ' + player.main.nodes.size + ' ' + (player.main.played || 0) + ']' : '');
+    if (player.playing) tl.setTime(t);
+  };
   player.onState = on => { $('#btnPlay').textContent = on ? '❚❚' : '▶'; };
   tl.onSeek = t => { if (player.playing) player.pause(); player.seek(t); };
   tl.onSelect = s => { sel = s; refresh(); };
