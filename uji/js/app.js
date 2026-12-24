@@ -549,7 +549,7 @@ function fitForSheet() {
   if (!player) return;
   const sh = $('#sheet'), ed = $('#editor');
   const open = P && ed && !ed.classList.contains('hidden') && !sh.classList.contains('hidden');
-  $('#sheetBack').classList.toggle('see-through', !!open);
+  $('#sheetBack').classList.toggle('see-through', !!open); sh.classList.toggle('over-ed', !!open);
   const lim = open ? sh.getBoundingClientRect().top : null;
   if (player.limitBottom === lim) return;
   player.limitBottom = lim; player.resize();
