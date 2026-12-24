@@ -323,10 +323,13 @@ export function drawClip(ctx, W, H, src, sw, sh, metaRot, tf, prog = 0) {
   tf = tf || {};
   const r = ((((metaRot || 0) + (tf.r90 || 0)) % 360) + 360) % 360;
   const ew = r % 180 ? sh : sw, eh = r % 180 ? sw : sh;
-  let cw = ew, ch = eh;
+  // kawasan video sebenar (buang jalur hitam), hanya bila tiada putaran 90°
+  const B = tf.box && !((tf.r90 || 0) % 360) ? tf.box : null;
+  const bx = B ? B.x * ew : 0, by = B ? B.y * eh : 0, bw = B ? B.w * ew : ew, bh = B ? B.h * eh : eh;
+  let cw = bw, ch = bh;
   const a = tf.crop ? ASPECTS[tf.crop] : null;
-  if (a) { if (ew / eh > a) cw = eh * a; else ch = ew / a; }
-  const ox = (ew - cw) / 2 * (tf.cx || 0), oy = (eh - ch) / 2 * (tf.cy || 0);
+  if (a) { if (bw / bh > a) cw = bh * a; else ch = bw / a; }
+  const ox = (bx + bw / 2 - ew / 2) + (bw - cw) / 2 * (tf.cx || 0), oy = (by + bh / 2 - eh / 2) + (bh - ch) / 2 * (tf.cy || 0);
   const base = tf.fit === 'fill' ? Math.max(W / cw, H / ch) : Math.min(W / cw, H / ch);
   let z = tf.zoom || 1;
   if (tf.kb === 'in') z *= 1 + 0.15 * prog; else if (tf.kb === 'out') z *= 1.15 - 0.15 * prog;
@@ -335,7 +338,7 @@ export function drawClip(ctx, W, H, src, sw, sh, metaRot, tf, prog = 0) {
   ctx.translate(W / 2 + (tf.px || 0) * W, H / 2 + (tf.py || 0) * H);
   if (tf.rot) ctx.rotate(tf.rot * Math.PI / 180);
   ctx.scale(tf.flipH ? -1 : 1, tf.flipV ? -1 : 1);
-  if (a) { ctx.beginPath(); ctx.rect(-cw * s / 2, -ch * s / 2, cw * s, ch * s); ctx.clip(); }
+  if (a || B) { ctx.beginPath(); ctx.rect(-cw * s / 2, -ch * s / 2, cw * s, ch * s); ctx.clip(); }
   ctx.translate(-ox * s, -oy * s);
   ctx.rotate(r * Math.PI / 180);
   ctx.drawImage(src, -sw * s / 2, -sh * s / 2, sw * s, sh * s);

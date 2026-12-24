@@ -1,7 +1,7 @@
 // VeloCut: aplikasi utama.
 import { newProject, uid, clipDur, clipStarts, totalDur, clipAt, parseSrt, toSrt, fmtTime } from './model.js';
 import { loadFonts, FONTS, SUB_DEFAULT, cueAt, TEXT_DEFAULT, applyPreset, normText, rgba } from './render.js';
-import { files, bitmaps, thumbs, probe, makeThumbs, matchFile, loadBitmap } from './media.js';
+import { files, bitmaps, thumbs, probe, makeThumbs, matchFile, loadBitmap, detectBox } from './media.js';
 import { Player, forgetUrl } from './player.js';
 import { Timeline } from './timeline.js';
 import { exportVideo, checkSupport, storageInfo, clearOutput } from './export.js';
@@ -167,11 +167,25 @@ function enterEditor() {
 }
 
 // ---------------- tambah media ----------------
+// Saiz projek ikut bentuk standard yang paling hampir (9:16, 16:9, 1:1, 4:5), supaya rakaman
+// skrin telefon (9:20 dan lain-lain) tidak jadi terlalu tinggi dan sempit.
 function setSizeFrom(m) {
-  let w = m.w, h = m.h;
-  const s = Math.min(1, 1920 / Math.max(w, h));
-  w = Math.round(w * s / 2) * 2; h = Math.round(h * s / 2) * 2;
-  P.w = w; P.h = h;
+  const ar = (m.w || 9) / (m.h || 16);
+  const opts = [[9 / 16, 1080, 1920], [16 / 9, 1920, 1080], [1, 1080, 1080], [4 / 5, 1080, 1350]];
+  let best = opts[0];
+  for (const o of opts) if (Math.abs(Math.log(ar / o[0])) < Math.abs(Math.log(ar / best[0]))) best = o;
+  P.w = best[1]; P.h = best[2];
+}
+// Isi skrin pintar: buang jalur hitam dalam video dahulu, kemudian penuhkan skrin.
+async function smartFill(c, quiet) {
+  const m = P.media[c.media]; const tf = tfOf(c);
+  tf.fit = 'fill'; tf.zoom = 1; tf.px = tf.py = 0;
+  if (m?.type === 'video') {
+    if (!('box' in m) && !quiet) toast('Mencari tepi hitam…', 8000);
+    const box = await detectBox(m);
+    if (box) tf.box = box; else delete tf.box;
+    if (!quiet) $('#toast').classList.add('hidden');
+  }
 }
 async function probeMany(fl) {
   const out = [];
@@ -198,6 +212,14 @@ async function addClipFiles(fl) {
     return { id: uid(), media: m.id, in: 0, out: m.type === 'image' ? 3 : m.duration, speed: 1, vol: 1 };
   });
   P.clips.splice(at, 0, ...newClips);
+  // video yang bentuknya hampir sama dengan projek (atau ada jalur hitam) terus penuhkan skrin
+  for (const c of newClips) {
+    const m = P.media[c.media]; if (m.type !== 'video') continue;
+    if (!('box' in m)) toast('Menyemak bentuk video…', 15000);
+    const r = (m.w / m.h) / (P.w / P.h);
+    const box = await detectBox(m);
+    if (box || (r > 0.75 && r < 1.34 && Math.abs(r - 1) > 0.01)) await smartFill(c, true);
+  }
   if (tl.pps * totalDur(P) < 200 || at === 0) tl.fitZoom();
   commit();
   for (const m of vis) makeThumbs(m, throttle(() => tl.render(), 400)).then(() => persist());
@@ -680,8 +702,8 @@ function transformSheet(c) {
   openSheet('Ubah bentuk', b => {
     b.append(el('div', { class: 'gridbtn' },
       el('button', { class: 'gbtn', onclick: () => cropSheet(c) }, el('span', {}, '⛶'), 'Crop & Putar'),
-      el('button', { class: 'gbtn' + (tf.fit === 'fill' ? ' on' : ''), onclick: () => { tf.fit = 'fill'; tf.zoom = 1; tf.px = tf.py = 0; dirty(); transformSheet(c); sheetDirty = true; } }, el('span', {}, '⬛'), 'Isi skrin'),
-      el('button', { class: 'gbtn' + (tf.fit !== 'fill' ? ' on' : ''), onclick: () => { tf.fit = 'fit'; tf.zoom = 1; tf.px = tf.py = 0; dirty(); transformSheet(c); sheetDirty = true; } }, el('span', {}, '▣'), 'Muat'),
+      el('button', { class: 'gbtn' + (tf.fit === 'fill' ? ' on' : ''), onclick: async () => { await smartFill(c); dirty(); transformSheet(c); sheetDirty = true; } }, el('span', {}, '⬛'), 'Isi skrin'),
+      el('button', { class: 'gbtn' + (tf.fit !== 'fill' ? ' on' : ''), onclick: () => { tf.fit = 'fit'; delete tf.box; tf.zoom = 1; tf.px = tf.py = 0; dirty(); transformSheet(c); sheetDirty = true; } }, el('span', {}, '▣'), 'Muat'),
       el('button', { class: 'gbtn' + (tf.flipH ? ' on' : ''), onclick: () => { tf.flipH = !tf.flipH; dirty(); transformSheet(c); sheetDirty = true; } }, el('span', {}, '⇋'), 'Terbalik ↔'),
       el('button', { class: 'gbtn' + (tf.flipV ? ' on' : ''), onclick: () => { tf.flipV = !tf.flipV; dirty(); transformSheet(c); sheetDirty = true; } }, el('span', {}, '⇵'), 'Terbalik ↕'),
       el('button', { class: 'gbtn', onclick: () => { c.tf = {}; dirty(); transformSheet(c); sheetDirty = true; } }, el('span', {}, '↺'), 'Set semula')));
@@ -705,8 +727,8 @@ function cropSheet(c) {
     } else {
       b.append(field('Putar halus', slider(-15, 15, 0.1, tf.rot || 0, x => x.toFixed(1) + '°', x => { tf.rot = Math.abs(x) < 0.15 ? 0 : x; dirty(); })));
       b.append(el('div', { class: 'btn-row' },
-        el('button', { class: 'chip', onclick: () => { tf.r90 = ((tf.r90 || 0) + 270) % 360; dirty(); } }, '⟲ 90°'),
-        el('button', { class: 'chip', onclick: () => { tf.r90 = ((tf.r90 || 0) + 90) % 360; dirty(); } }, '⟳ 90°')));
+        el('button', { class: 'chip', onclick: () => { tf.r90 = ((tf.r90 || 0) + 270) % 360; delete tf.box; dirty(); } }, '⟲ 90°'),
+        el('button', { class: 'chip', onclick: () => { tf.r90 = ((tf.r90 || 0) + 90) % 360; delete tf.box; dirty(); } }, '⟳ 90°')));
     }
     b.append(el('button', { class: 'chip', onclick: () => { delete tf.crop; delete tf.cx; delete tf.cy; delete tf.rot; delete tf.r90; dirty(); cropSheet(c); sheetDirty = true; } }, '↺ Set semula'));
   });
