@@ -18,3 +18,4 @@ Buka: https://just4gamez.github.io/VeloCut/
 
 ## Terbit versi baru
 Naikkan nombor versi di dua tempat (sama): `APP_VERSION` dalam `js/app.js` dan `version.json`. Butang Tetapan > Semak kemas kini bandingkan kedua-duanya.
+- Naikkan juga ?v= pada style.css dan js/app.js dalam index.html.
