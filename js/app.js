@@ -19,6 +19,14 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 
+export const APP_VERSION = '1.6.0';
+// ---------------- tetapan (disimpan dalam telefon) ----------------
+const KEY_SET = 'vc.settings';
+const SET_DEFAULT = { size: 'auto', autoFill: true, exRes: 'auto', exQ: 'auto', exFps: 'auto', wmText: 'ATINY SARANGHAE', font: 'Poppins' };
+function loadSet() { try { return Object.assign({}, SET_DEFAULT, JSON.parse(localStorage.getItem(KEY_SET)) || {}); } catch { return { ...SET_DEFAULT }; } }
+let S0 = loadSet();
+function saveSet() { try { localStorage.setItem(KEY_SET, JSON.stringify(S0)); } catch { } }
+
 let P = null;              // projek semasa
 let sel = null;            // {kind:'clip'|'layer'|'cue'|'music', id}
 let hist = [], histI = -1;
@@ -195,6 +203,8 @@ function enterEditor() {
 // Saiz projek ikut bentuk standard yang paling hampir (9:16, 16:9, 1:1, 4:5), supaya rakaman
 // skrin telefon (9:20 dan lain-lain) tidak jadi terlalu tinggi dan sempit.
 function setSizeFrom(m) {
+  const fixed = { '9:16': [1080, 1920], '16:9': [1920, 1080], '1:1': [1080, 1080], '4:5': [1080, 1350] }[S0.size];
+  if (fixed) { P.w = fixed[0]; P.h = fixed[1]; return; }
   const ar = (m.w || 9) / (m.h || 16);
   const opts = [[9 / 16, 1080, 1920], [16 / 9, 1920, 1080], [1, 1080, 1080], [4 / 5, 1080, 1350]];
   let best = opts[0];
@@ -243,7 +253,7 @@ async function addClipFiles(fl) {
     if (!('box' in m)) toast('Menyemak bentuk video…', 15000);
     const r = (m.w / m.h) / (P.w / P.h);
     const box = await detectBox(m);
-    if (box || (r > 0.75 && r < 1.34 && Math.abs(r - 1) > 0.01)) await smartFill(c, true);
+    if (S0.autoFill && (box || (r > 0.75 && r < 1.34 && Math.abs(r - 1) > 0.01))) await smartFill(c, true);
   }
   if (tl.pps * totalDur(P) < 200 || at === 0) tl.fitZoom();
   commit();
@@ -257,7 +267,7 @@ function needClips() { if (!P.clips.length) { toast('Tambah klip video dulu.'); 
 function addText(preset) {
   if (needClips()) return;
   const T = player.T, tot = totalDur(P);
-  const L = normText(Object.assign({ id: uid(), kind: 'text', start: Math.min(T, Math.max(0, tot - 1)), end: Math.min(tot, T + 3), full: false, text: 'Teks anda', x: 0.5, y: 0.42 }, JSON.parse(JSON.stringify(TEXT_DEFAULT)), preset || {}));
+  const L = normText(Object.assign({ id: uid(), kind: 'text', start: Math.min(T, Math.max(0, tot - 1)), end: Math.min(tot, T + 3), full: false, text: 'Teks anda', x: 0.5, y: 0.42 }, JSON.parse(JSON.stringify(TEXT_DEFAULT)), FONTS.some(f => f[0] === S0.font) ? { font: S0.font } : {}, preset || {}));
   if (preset?.preset) { applyPreset(L, preset.preset); delete L.preset; }
   if (L.end - L.start < 0.5) L.end = Math.min(tot, L.start + 3);
   P.layers.push(L); sel = { kind: 'layer', id: L.id }; commit();
@@ -267,7 +277,7 @@ function addWatermark() {
   if (needClips()) return;
   const ex = P.layers.find(l => l.wm);
   if (ex) { sel = { kind: 'layer', id: ex.id }; refresh(); (ex.kind === 'text' ? textSheet(ex) : imageSheet(ex)); return; }
-  addText({ wm: true, full: true, text: 'ATINY SARANGHAE', size: 36, x: 0.79, y: 0.14, preset: 'wm' });
+  addText({ wm: true, full: true, text: S0.wmText || 'ATINY SARANGHAE', size: 36, x: 0.79, y: 0.14, preset: 'wm' });
 }
 async function addImageLayer(asWm) {
   if (needClips()) return;
@@ -539,6 +549,7 @@ function closeSheet(silent) {
   const f = sheetOnClose; sheetOnClose = null;
   if (silent) return;
   f?.();
+  if (!P) return;
   if (sheetDirty) commit(); else refresh();
 }
 const dirty = (redraw = true) => { sheetDirty = true; if (redraw) player.draw(); };
@@ -864,6 +875,62 @@ function relinkSheet(missing) {
   });
 }
 
+// ---------------- tetapan ----------------
+function fmtBytes(b) { return b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(b / 1e6)) + ' MB'; }
+function settingsSheet() {
+  openSheet('Tetapan', b => {
+    const set = (k, v) => { S0[k] = v; saveSet(); };
+    b.append(el('h4', { class: 'set-h' }, 'Projek baru'));
+    b.append(field('Bentuk video', chips([['auto', 'Ikut video'], ['9:16', '9:16'], ['16:9', '16:9'], ['1:1', '1:1'], ['4:5', '4:5']], S0.size, v => set('size', v))));
+    b.append(switchRow('Penuhkan skrin secara automatik', S0.autoFill, v => set('autoFill', v)));
+    b.append(el('h4', { class: 'set-h' }, 'Simpan video'));
+    b.append(field('Resolusi', chips([['auto', 'Automatik'], [1080, '1080p'], [720, '720p']], S0.exRes, v => set('exRes', v))));
+    b.append(field('Kualiti', chips([['auto', 'Automatik'], ['high', 'Tinggi'], ['std', 'Biasa']], S0.exQ, v => set('exQ', v))));
+    b.append(field('Bingkai sesaat', chips([['auto', 'Automatik'], [30, '30 fps'], [60, '60 fps']], S0.exFps, v => set('exFps', v))));
+    b.append(el('h4', { class: 'set-h' }, 'Teks'));
+    const wm = el('input', { type: 'text', value: S0.wmText }); wm.addEventListener('input', () => set('wmText', wm.value.trim() || SET_DEFAULT.wmText));
+    b.append(field('Tulisan watermark', wm));
+    const fs = el('select', { class: 'sel' }, ...FONTS.map(f => { const o = el('option', { value: f[0] }, f[1]); if (f[0] === S0.font) o.selected = true; return o; }));
+    fs.addEventListener('change', () => set('font', fs.value));
+    b.append(field('Fon teks baru', fs));
+    b.append(el('h4', { class: 'set-h' }, 'Storan'));
+    const st = el('p', { class: 'note' }, 'Mengira…');
+    navigator.storage?.estimate?.().then(e => { st.textContent = `Digunakan ${fmtBytes(e.usage || 0)} · ruang bebas ${fmtBytes((e.quota || 0) - (e.usage || 0))}`; }).catch(() => { st.textContent = 'Tidak dapat dikira.'; });
+    b.append(st);
+    b.append(el('button', { class: 'chip', onclick: async () => {
+      if (!(await askConfirm('Kosongkan cache?', 'Fail sementara dan salinan app dibuang. Projek awak tidak dipadam.', 'Kosongkan'))) return;
+      try { for (const k of await caches.keys()) await caches.delete(k); } catch { }
+      await clearOutput();
+      toast('Cache dikosongkan'); settingsSheet();
+    } }, 'Kosongkan cache'));
+    b.append(el('h4', { class: 'set-h' }, 'Kemas kini'));
+    const vs = el('p', { class: 'note' }, `Versi ${APP_VERSION}`);
+    b.append(vs);
+    b.append(el('button', { class: 'big-btn primary', onclick: () => checkUpdate(vs) }, 'Semak kemas kini'));
+    b.append(el('h4', { class: 'set-h' }, 'Tentang'));
+    b.append(el('p', { class: 'note' }, 'VeloCut: edit video terus dalam telefon. Semua video diproses dalam telefon ini dan tiada apa dimuat naik.'));
+  });
+}
+const verNum = v => String(v).split('.').map(x => parseInt(x) || 0).reduce((a, x) => a * 1000 + x, 0);
+async function checkUpdate(out) {
+  out.textContent = 'Menyemak…';
+  let v;
+  try { v = (await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).version; }
+  catch { out.textContent = `Versi ${APP_VERSION} · tidak dapat menyemak. Semak internet.`; return; }
+  if (verNum(v) <= verNum(APP_VERSION)) { out.textContent = `Versi ${APP_VERSION} · awak dah guna versi terkini.`; return; }
+  out.textContent = `Versi baru ${v} ada. Sedang kemas kini…`;
+  try { const r = await navigator.serviceWorker?.getRegistration(); await r?.update(); } catch { }
+  try { for (const k of await caches.keys()) await caches.delete(k); } catch { }
+  setTimeout(() => location.reload(), 600);
+}
+// semak senyap bila app dibuka: beritahu jika ada versi baru
+async function quietUpdateCheck() {
+  try {
+    const v = (await (await fetch('version.json?t=' + Date.now(), { cache: 'no-store' })).json()).version;
+    if (verNum(v) > verNum(APP_VERSION)) toast(`Versi baru ${v} ada. Buka Tetapan > Semak kemas kini.`, 6000);
+  } catch { }
+}
+
 // ---------------- simpan video ----------------
 let abortCtl = null, lastUrl = null;
 function exportSheet() {
@@ -873,6 +940,9 @@ function exportSheet() {
   const long = Math.max(P.w, P.h), short = Math.min(P.w, P.h);
   const maxFps = Math.max(...P.clips.map(c => P.media[c.media]?.fps || 30));
   const o = { res: short >= 1000 ? 1080 : 720, q: totalDur(P) > 600 ? 'std' : 'high', fps: maxFps > 45 ? 60 : 30, name: P.name.replace(/[\\/:*?"<>|]+/g, '').trim() || 'VeloCut' };
+  if (S0.exRes === 720 || (S0.exRes === 1080 && short >= 1000)) o.res = S0.exRes;
+  if (S0.exQ !== 'auto') o.q = S0.exQ;
+  if (S0.exFps !== 'auto') o.fps = S0.exFps;
   openSheet('Simpan video', b => {
     const est = el('p', { class: 'note' });
     const dims = () => { const s = Math.min(1, o.res / short); return [Math.round(P.w * s / 2) * 2, Math.round(P.h * s / 2) * 2]; };
@@ -1027,6 +1097,8 @@ async function main() {
   $('#tlScroll').addEventListener('pointerdown', () => { if (player.playing) player.pause(); });
   $('#btnPlay').onclick = () => (player.playing ? player.pause() : player.play());
   $('#btnNew').onclick = newProjectFlow;
+  $('#btnSettings').onclick = settingsSheet;
+  setTimeout(quietUpdateCheck, 3000);
   $('#btnBack').onclick = () => { if (hasH) history.back(); else showHome(); };
   $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo;
   $('#btnExport').onclick = exportSheet;

@@ -15,3 +15,6 @@ Buka: https://just4gamez.github.io/VeloCut/
 ## Pustaka
 - [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0) dan @mediabunny/aac-encoder, dalam `lib/`
 - Fon dari Google Fonts (lesen dalam `fonts/licenses/`)
+
+## Terbit versi baru
+Naikkan nombor versi di dua tempat (sama): `APP_VERSION` dalam `js/app.js` dan `version.json`. Butang Tetapan > Semak kemas kini bandingkan kedua-duanya.
