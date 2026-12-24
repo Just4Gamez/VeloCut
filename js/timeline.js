@@ -79,7 +79,7 @@ export class Timeline {
         strip += `<div style="width:${tw}px;${u ? `background-image:url(${u})` : ''}"></div>`;
       }
       const sp = (c.speed || 1) !== 1 ? ` ${c.speed}x` : '';
-      const mute = (c.vol ?? 1) === 0 ? ' 🔇' : '';
+      const mute = (c.vol ?? 1) === 0 ? ' · senyap' : '';
       const miss = !files.has(c.media) ? ' ⚠ pilih semula fail' : '';
       html += `<div class="item clip${isSel('clip', c.id) ? ' sel' : ''}" data-kind="clip" data-id="${c.id}" style="left:${this.x(t)}px;width:${w}px;height:${H_CLIP}px">
         <div class="strip">${strip}</div><span class="badge">${fmtTime(d, true)}${sp}${mute}${miss}</span>${H}</div>`;
@@ -94,7 +94,7 @@ export class Timeline {
       for (const a of p.layers) {
         const s = a.full ? 0 : a.start, e = a.full ? total : a.end;
         const lane = L.map.get(a.id);
-        const label = a.kind === 'text' ? 'T  ' + esc(a.text.replace(/\n/g, ' ')) : a.kind === 'video' ? '🎬 Video' : '🖼 Gambar';
+        const label = a.kind === 'text' ? 'T  ' + esc(a.text.replace(/\n/g, ' ')) : a.kind === 'video' ? 'Video' : 'Gambar';
         html += `<div class="item ${a.kind}${isSel('layer', a.id) ? ' sel' : ''}" data-kind="layer" data-id="${a.id}" style="left:${this.x(s)}px;width:${Math.max(8, (e - s) * pps)}px;height:${H_ROW}px;top:${lane * (H_ROW + 4)}px"><span class="lbl">${a.full ? '★ ' : ''}${label}</span>${a.full ? '' : H}</div>`;
       }
       html += '</div>';

@@ -561,8 +561,8 @@ function colorPicker(get, set, alpha) {
   for (const row of GRID) for (const c of row) grid.append(el('button', { 'data-c': c, style: `background:${c}`, onclick: () => { set(c, get().a); upd(); } }));
   hex.addEventListener('change', () => { let v = hex.value.trim(); if (!v.startsWith('#')) v = '#' + v; if (/^#[0-9a-f]{6}$/i.test(v)) { set(v.toLowerCase(), get().a); } upd(); });
   nat.addEventListener('input', () => { set(nat.value, get().a); upd(); });
-  const pickBtn = el('button', { class: 'chip', onclick: () => { toast('Sentuh video di atas untuk ambil warna', 3000); startPick(c => { set(c, get().a); upd(); }); } }, '💧 Ambil dari video');
-  box.append(grid, el('div', { class: 'row' }, prev, hex, el('label', { class: 'chip natwrap' }, '🌈 Spektrum', nat), pickBtn));
+  const pickBtn = el('button', { class: 'chip', onclick: () => { toast('Sentuh video di atas untuk ambil warna', 3000); startPick(c => { set(c, get().a); upd(); }); } }, 'Ambil dari video');
+  box.append(grid, el('div', { class: 'row' }, prev, hex, el('label', { class: 'chip natwrap' }, 'Spektrum', nat), pickBtn));
   if (alpha) box.append(field('Kelegapan', slider(0, 100, 1, Math.round((get().a ?? 1) * 100), x => x + '%', x => { set(get().color, x / 100); upd(); })));
   upd();
   return box;
@@ -596,7 +596,7 @@ function textSheet(L, focus) {
           const pos = { tl: [0.21, 0.135], t: [0.5, 0.15], tr: [0.79, 0.135], c: [0.5, 0.5], b: [0.5, 0.8] }[v]; L.x = pos[0]; L.y = pos[1]; dirty();
         })), el('p', { class: 'note' }, 'Atau seret teks pada video. Dua jari untuk besar/kecil.'));
         body.append(switchRow('Sepanjang video', L.full, v => { L.full = v; if (!v) { L.start = Math.max(0, Math.min(player.T, totalDur(P) - 1)); L.end = Math.min(totalDur(P), L.start + 3); } dirty(); tl.render(); }));
-        if (L.wm) body.append(el('button', { class: 'chip', onclick: async () => { closeSheet(true); P.layers = P.layers.filter(x => x.id !== L.id); sel = null; await addImageLayer(true); } }, '🖼 Guna gambar sebagai watermark'));
+        if (L.wm) body.append(el('button', { class: 'chip', onclick: async () => { closeSheet(true); P.layers = P.layers.filter(x => x.id !== L.id); sel = null; await addImageLayer(true); } }, 'Guna gambar sebagai watermark'));
         if (focus) { focus = false; setTimeout(() => { ta.focus(); ta.select(); }, 250); }
       } else if (textTab === 'fon') {
         const g = el('div', { class: 'fontgrid' });
@@ -656,8 +656,8 @@ function overlaySheet() {
   if (needClips()) return;
   openSheet('Lapisan (overlay)', b => {
     b.append(el('div', { class: 'btn-row' },
-      el('button', { class: 'big-btn', onclick: () => { closeSheet(true); addImageLayer(false); } }, '🖼 Foto'),
-      el('button', { class: 'big-btn', onclick: () => { closeSheet(true); addVideoLayer(); } }, '🎬 Video')));
+      el('button', { class: 'big-btn', onclick: () => { closeSheet(true); addImageLayer(false); } }, 'Foto'),
+      el('button', { class: 'big-btn', onclick: () => { closeSheet(true); addVideoLayer(); } }, 'Video')));
     b.append(el('p', { class: 'note' }, 'Foto atau video kecil di atas video utama (gambar dalam gambar).'));
   }, { compact: true });
 }
@@ -677,11 +677,11 @@ function clipAudioSheet(c) {
   openSheet('Bunyi klip', b => {
     b.append(field('Kuat bunyi', slider(0, 200, 1, Math.round((c.vol ?? 1) * 100), x => String(Math.round(x)), x => { c.vol = x / 100; dirty(false); })));
     b.append(el('div', { class: 'btn-row' },
-      el('button', { class: 'chip', onclick: () => { c.vol = 0; sheetDirty = true; clipAudioSheet(c); sheetDirty = true; } }, '🔇 Senyap'),
-      el('button', { class: 'chip', onclick: () => { c.vol = 1; sheetDirty = true; clipAudioSheet(c); sheetDirty = true; } }, '🔊 100')));
+      el('button', { class: 'chip', onclick: () => { c.vol = 0; sheetDirty = true; clipAudioSheet(c); sheetDirty = true; } }, 'Senyap'),
+      el('button', { class: 'chip', onclick: () => { c.vol = 1; sheetDirty = true; clipAudioSheet(c); sheetDirty = true; } }, '100%')));
     b.append(switchRow('Kuat perlahan di awal (fade in)', c.fadeIn, v => { c.fadeIn = v; dirty(false); }));
     b.append(switchRow('Perlahan di hujung (fade out)', c.fadeOut, v => { c.fadeOut = v; dirty(false); }));
-    b.append(el('button', { class: 'chip', onclick: () => { closeSheet(); mixerSheet(); } }, '🎚 Campur bunyi (semua)'));
+    b.append(el('button', { class: 'chip', onclick: () => { closeSheet(); mixerSheet(); } }, 'Campur bunyi (semua)'));
   }, { onClose: () => tl.render() });
 }
 function mixerSheet() {
@@ -690,10 +690,10 @@ function mixerSheet() {
     b.append(el('p', { class: 'note' }, 'Atur kuat bunyi setiap bahagian. 100 = asal.'));
     P.clips.forEach((c, i) => {
       const m = P.media[c.media]; if (m?.type !== 'video') return;
-      b.append(field(`🎬 Klip ${i + 1}`, slider(0, 200, 1, Math.round((c.vol ?? 1) * 100), x => String(Math.round(x)), x => { c.vol = x / 100; dirty(false); })));
+      b.append(field(`Klip ${i + 1}`, slider(0, 200, 1, Math.round((c.vol ?? 1) * 100), x => String(Math.round(x)), x => { c.vol = x / 100; dirty(false); })));
     });
-    for (const L of P.layers.filter(l => l.kind === 'video')) b.append(field(`🎬 Video atas: ${P.media[L.media]?.name || ''}`, slider(0, 200, 1, Math.round((L.vol ?? 1) * 100), x => String(Math.round(x)), x => { L.vol = x / 100; dirty(false); })));
-    for (const mu of P.music) b.append(field(`🎵 ${P.media[mu.media]?.name || 'Muzik'}`, slider(0, 200, 1, Math.round((mu.vol ?? 1) * 100), x => String(Math.round(x)), x => { mu.vol = x / 100; dirty(false); })));
+    for (const L of P.layers.filter(l => l.kind === 'video')) b.append(field(`Video atas: ${P.media[L.media]?.name || ''}`, slider(0, 200, 1, Math.round((L.vol ?? 1) * 100), x => String(Math.round(x)), x => { L.vol = x / 100; dirty(false); })));
+    for (const mu of P.music) b.append(field(`Muzik: ${P.media[mu.media]?.name || ''}`, slider(0, 200, 1, Math.round((mu.vol ?? 1) * 100), x => String(Math.round(x)), x => { mu.vol = x / 100; dirty(false); })));
   }, { onClose: () => tl.render() });
 }
 function tfOf(c) { if (!c.tf) c.tf = {}; return c.tf; }
@@ -743,7 +743,7 @@ function volumeSheet(c, title) {
   openSheet(title, b => {
     b.append(field('Kuat bunyi', slider(0, 200, 5, Math.round((c.vol ?? 1) * 100), x => x + '%', x => { c.vol = x / 100; dirty(false); })));
     b.append(el('div', { class: 'btn-row' },
-      el('button', { class: 'chip', onclick: () => { c.vol = 0; volumeSheet(c, title); sheetDirty = true; } }, '🔇 Senyap'),
+      el('button', { class: 'chip', onclick: () => { c.vol = 0; volumeSheet(c, title); sheetDirty = true; } }, 'Senyap'),
       el('button', { class: 'chip', onclick: () => { c.vol = 1; volumeSheet(c, title); sheetDirty = true; } }, '100%')));
   }, { compact: true, onClose: () => tl.render() });
 }
@@ -755,7 +755,7 @@ function musicSheet(mu) {
     b.append(switchRow('Kuat perlahan di awal', mu.fadeIn, v => { mu.fadeIn = v; dirty(false); }));
     b.append(switchRow('Perlahan di hujung', mu.fadeOut, v => { mu.fadeOut = v; dirty(false); }));
     const vc = P.clips.length ? P.clips : [];
-    if (vc.length) b.append(el('button', { class: 'chip', onclick: () => { for (const c of P.clips) c.vol = 0; sheetDirty = true; toast('Bunyi semua klip video disenyapkan'); } }, '🔇 Senyapkan bunyi semua klip video'));
+    if (vc.length) b.append(el('button', { class: 'chip', onclick: () => { for (const c of P.clips) c.vol = 0; sheetDirty = true; toast('Bunyi semua klip video disenyapkan'); } }, 'Senyapkan bunyi semua klip video'));
   }, { compact: false });
 }
 function cueSheet(c) {
@@ -778,7 +778,7 @@ function subsSheet() {
   openSheet('Sari kata (.srt)', b => {
     if (!S.cues.length) {
       b.append(el('p', { class: 'note' }, 'Masukkan fail .srt. Sari kata akan keluar dengan gaya jalur hitam, tulisan putih (Roboto), sama macam contoh awak.'));
-      b.append(el('button', { class: 'big-btn primary', onclick: async () => { closeSheet(true); await importSrt(true); if (P.subs.cues.length) subsSheet(); } }, '📄 Pilih fail .srt'));
+      b.append(el('button', { class: 'big-btn primary', onclick: async () => { closeSheet(true); await importSrt(true); if (P.subs.cues.length) subsSheet(); } }, 'Pilih fail .srt'));
       return;
     }
     b.append(el('p', { class: 'note' }, `${S.cues.length} baris${S.name ? ' · ' + S.name : ''}`));
@@ -798,9 +798,9 @@ function subsSheet() {
     for (const c of S.cues) list.append(el('button', { class: 'cue' + (cur && cur.id === c.id ? ' on' : ''), onclick: () => { player.seek(c.start + 0.01); tl.setTime(player.T); sel = { kind: 'cue', id: c.id }; closeSheet(); } }, el('b', {}, fmtTime(c.start)), c.text.replace(/\n/g, ' ')));
     b.append(field('Senarai (tekan untuk pergi)', list));
     b.append(el('div', { class: 'btn-row' },
-      el('button', { class: 'chip', onclick: async () => { closeSheet(true); await importSrt(true); subsSheet(); } }, '📄 Tukar fail .srt'),
+      el('button', { class: 'chip', onclick: async () => { closeSheet(true); await importSrt(true); subsSheet(); } }, 'Tukar fail .srt'),
       el('button', { class: 'chip', onclick: () => { const a = el('a', { href: URL.createObjectURL(new Blob([toSrt(S.cues)], { type: 'application/x-subrip' })), download: (S.name || 'sari-kata.srt').replace(/(\.srt)?$/i, '_edit.srt') }); a.click(); } }, '⬇ Simpan .srt')));
-    b.append(el('button', { class: 'chip', style: 'color:#c81e1e', onclick: async () => { if (await askConfirm('Padam semua sari kata?', '', 'Padam')) { S.cues = []; sel = null; sheetDirty = true; closeSheet(); } } }, '🗑 Padam semua sari kata'));
+    b.append(el('button', { class: 'chip', style: 'color:#c81e1e', onclick: async () => { if (await askConfirm('Padam semua sari kata?', '', 'Padam')) { S.cues = []; sel = null; sheetDirty = true; closeSheet(); } } }, 'Padam semua sari kata'));
   });
 }
 function projectSheet() {
@@ -819,7 +819,7 @@ function projectSheet() {
 function relinkSheet(missing) {
   openSheet('Pilih semula fail', b => {
     b.append(el('p', { class: 'note' }, 'Untuk sambung edit, pilih semula fail ini dari telefon (fail yang sama):'));
-    for (const m of missing) b.append(el('div', { class: 'cue' }, el('b', {}, m.type === 'audio' ? '🎵' : m.type === 'image' ? '🖼' : '🎬'), m.name));
+    for (const m of missing) b.append(el('div', { class: 'cue' }, el('b', {}, m.type === 'audio' ? 'Audio' : m.type === 'image' ? 'Gambar' : 'Video'), m.name));
     b.append(el('button', {
       class: 'big-btn primary', onclick: async () => {
         const fl = await pick('#pickRelink'); let n = 0;
@@ -835,7 +835,7 @@ function relinkSheet(missing) {
         if (left.length) relinkSheet(left); else closeSheet();
         refresh();
       }
-    }, '📂 Pilih fail'));
+    }, 'Pilih fail'));
   });
 }
 
