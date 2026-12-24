@@ -44,7 +44,7 @@ button{font:inherit;color:inherit;border:none;background:none;cursor:pointer}
 .ed-name{flex:1;font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}
 .save-btn{background:var(--pink);color:#fff;font-weight:800;font-size:16px;padding:0 18px;height:42px;border-radius:12px}
 .stage{flex:1 1 auto;min-height:150px;display:grid;place-items:center;background:#04152a;position:relative;overflow:hidden}
-#preview{display:block;background:#000;touch-action:none;border-radius:4px}
+#preview{display:block;background:#000;touch-action:none;border-radius:4px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .media-host{position:absolute;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none;left:0;top:0}
 .hidden-media{width:2px;height:2px}
 .empty-hint{position:absolute;color:#fff;background:rgba(0,0,0,.55);padding:10px 14px;border-radius:12px;font-size:16px}
@@ -101,8 +101,12 @@ button{font:inherit;color:inherit;border:none;background:none;cursor:pointer}
 
 /* helaian */
 .sheet-back{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:20}
+.sheet-back.see-through{background:transparent;pointer-events:none}
+#editor.sheet-open .ed-top{pointer-events:none;opacity:.45}
+.stage.sheet-fit{place-items:start center}
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:21;background:var(--soft);border-radius:22px 22px 0 0;box-shadow:0 -6px 30px rgba(0,0,0,.18);max-height:56vh;display:flex;flex-direction:column;padding-bottom:var(--safe-b)}
 .sheet.compact{max-height:40vh}
+.sheet.over-ed{max-height:46vh}
 .sheet-grip{width:44px;height:5px;border-radius:3px;background:#5e82a8;margin:8px auto 0}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;padding:6px 16px 4px}
 .sheet-head h3{margin:0;font-size:19px}

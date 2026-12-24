@@ -69,9 +69,14 @@ export class Player {
     const box = this.canvas.parentElement.getBoundingClientRect();
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const ar = this.p.w / this.p.h;
+    // Bila helaian terbuka, muatkan video dalam ruang di atas helaian supaya hasil nampak
+    let availH = box.height;
+    if (this.limitBottom != null) availH = Math.max(90, Math.min(box.height, this.limitBottom - box.top - 6));
     let cw = box.width, ch = box.width / ar;
-    if (ch > box.height) { ch = box.height; cw = ch * ar; }
+    if (ch > availH) { ch = availH; cw = ch * ar; }
     this.canvas.style.width = cw + 'px'; this.canvas.style.height = ch + 'px';
+    this.canvas.style.marginTop = this.limitBottom != null ? Math.max(0, (availH - ch) / 2) + 'px' : '';
+    this.canvas.parentElement.classList.toggle('sheet-fit', this.limitBottom != null);
     const maxSide = 1280;
     let W = Math.round(cw * dpr), H = Math.round(ch * dpr);
     const s = Math.min(1, maxSide / Math.max(W, H)); W = Math.round(W * s); H = Math.round(H * s);
@@ -205,11 +210,21 @@ export class Player {
         const b = bitmaps.get(m.id); if (b) drawClip(ctx, W, H, b, b.width, b.height, 0, c.clip.tf, (this.T - c.start) / Math.max(0.001, c.end - c.start));
       }
     }
-    this.boxes = drawLayers(ctx, W, H, p, this.T, L => this.mediaOf(L), this.total);
+    this.boxes = drawLayers(ctx, W, H, p, this.T, L => this.mediaOf(L), this.total, { subSample: this.subSample });
     const sel = this.selected && this.boxes.find(b => b.id === this.selected);
-    if (sel && sel.id !== 'subs') {
-      ctx.save(); ctx.strokeStyle = '#5aa2ff'; ctx.lineWidth = Math.max(2, W / 270);
-      ctx.setLineDash([W / 60, W / 90]); ctx.strokeRect(sel.x, sel.y, sel.w, sel.h); ctx.restore();
+    if (sel) {
+      // kotak pilihan dengan pemegang di bucu (tidak masuk dalam video yang disimpan)
+      ctx.save();
+      if (sel.rot) { ctx.translate(sel.cx, sel.cy); ctx.rotate(sel.rot * Math.PI / 180); ctx.translate(-sel.cx, -sel.cy); }
+      const lw = Math.max(2, W / 240), x = sel.x, y = sel.y, w = sel.w, h = sel.h;
+      ctx.lineWidth = lw * 2.2; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.strokeRect(x, y, w, h);
+      ctx.lineWidth = lw; ctx.strokeStyle = '#fff'; ctx.strokeRect(x, y, w, h);
+      const r = Math.max(5, W / 70);
+      for (const [hx, hy] of [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]) {
+        ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill();
+        ctx.lineWidth = lw; ctx.strokeStyle = '#2f7cf6'; ctx.stroke();
+      }
+      ctx.restore();
     }
   }
 }
