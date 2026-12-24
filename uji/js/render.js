@@ -221,6 +221,7 @@ export function drawTextLayer(ctx, W, H, L) {
   const widths = lines.map(l => ctx.measureText(l).width);
   const bw = Math.max(...widths), bh = pitch * lines.length;
   const ax = L.x * W, ay = L.y * H;
+  if (L.rot) { ctx.translate(ax, ay); ctx.rotate(L.rot * Math.PI / 180); ctx.translate(-ax, -ay); }
   const left = L.align === 'left' ? ax : L.align === 'right' ? ax - bw : ax - bw / 2;
   const top = L.valign === 'top' ? ay : L.valign === 'bottom' ? ay - bh : ay - bh / 2;
   const lx = i => L.align === 'left' ? left : L.align === 'right' ? left + bw - widths[i] : left + (bw - widths[i]) / 2;
@@ -259,7 +260,7 @@ export function drawTextLayer(ctx, W, H, L) {
     each((l, x, y, w) => { const t = Math.max(1, fs * 0.06); if (L.outline.on) { ctx.fillStyle = L.outline.color; ctx.fillRect(x - t, y + fs * 0.42 - t, w + 2 * t, t * 3); ctx.fillStyle = L.color; } ctx.fillRect(x, y + fs * 0.42, w, t); });
   }
   ctx.restore();
-  return box;
+  return { ...box, rot: L.rot || 0, cx: ax, cy: ay };
 }
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -282,7 +283,7 @@ export function drawMediaLayer(ctx, W, H, L, m) {
   const s = w / ew;
   ctx.drawImage(m.src, -m.w * s / 2, -m.h * s / 2, m.w * s, m.h * s);
   ctx.restore();
-  return { x: cx - w / 2, y: cy - h / 2, w, h };
+  return { x: cx - w / 2, y: cy - h / 2, w, h, rot: L.rot || 0, cx, cy };
 }
 
 export function layerActive(L, t, total) {

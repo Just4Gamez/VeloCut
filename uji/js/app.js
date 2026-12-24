@@ -19,7 +19,7 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 
-export const APP_VERSION = '1.6.1';
+export const APP_VERSION = '1.7.0';
 // ---------------- tetapan (disimpan dalam telefon) ----------------
 const KEY_SET = 'vc.settings';
 const SET_DEFAULT = { size: 'auto', autoFill: true, exRes: 'auto', exQ: 'auto', exFps: 'auto', wmText: 'ATINY SARANGHAE', font: 'Poppins' };
@@ -80,7 +80,7 @@ function fixSel() {
 
 function refresh(redrawOnly = false) {
   if (!P) return;
-  player.selected = sel?.kind === 'layer' ? sel.id : null;
+  player.selected = sel?.kind === 'layer' ? sel.id : sel?.kind === 'cue' ? 'subs' : null;
   if (!redrawOnly) { player.setProject(P); tl.p = P; tl.sel = sel; tl.render(); tl.setTime(player.T); renderToolbar(); }
   else player.draw();
   $('#tTotal').textContent = fmtTime(totalDur(P));
@@ -533,14 +533,16 @@ function renderToolbar() {
 }
 
 // ---------------- helaian (sheet) ----------------
-let sheetDirty = false, sheetOnClose = null;
+let sheetDirty = false, sheetOnClose = null, sheetSubject = null, syncers = [];
 function openSheet(title, build, opts = {}) {
+  const wasOpen = !$('#sheet').classList.contains('hidden'), keepDirty = wasOpen && sheetDirty;
   $('#sheetTitle').textContent = title;
-  const body = $('#sheetBody'); body.innerHTML = '';
+  const body = $('#sheetBody'); body.innerHTML = ''; syncers = [];
   build(body);
+  sheetSubject = opts.subject || null;
   $('#sheet').classList.toggle('compact', !!opts.compact);
   $('#sheet').classList.remove('hidden'); $('#sheetBack').classList.remove('hidden');
-  sheetDirty = false; sheetOnClose = opts.onClose || null;
+  sheetDirty = keepDirty; sheetOnClose = opts.onClose || null;
   if (player) player.subSample = !!opts.subSample;
   fitForSheet();
 }
@@ -550,6 +552,7 @@ function fitForSheet() {
   const sh = $('#sheet'), ed = $('#editor');
   const open = P && ed && !ed.classList.contains('hidden') && !sh.classList.contains('hidden');
   $('#sheetBack').classList.toggle('see-through', !!open); sh.classList.toggle('over-ed', !!open);
+  ed?.classList.toggle('sheet-open', !!open);
   const lim = open ? sh.getBoundingClientRect().top : null;
   if (player.limitBottom === lim) return;
   player.limitBottom = lim; player.resize();
@@ -561,6 +564,7 @@ function closeSheet(silent) {
   if ($('#sheet').classList.contains('hidden')) return;
   $('#sheet').classList.add('hidden'); $('#sheetBack').classList.add('hidden');
   if (player) player.subSample = false;
+  sheetSubject = null; syncers = [];
   fitForSheet();
   const f = sheetOnClose; sheetOnClose = null;
   if (silent) return;
@@ -576,10 +580,13 @@ function chips(options, value, onPick) {
   const draw = v => { box.innerHTML = ''; for (const [val, lab] of options) box.append(el('button', { class: 'chip' + (val === v ? ' on' : ''), onclick: () => { onPick(val); draw(val); } }, lab)); };
   draw(value); return box;
 }
-function slider(min, max, step, value, fmt, onInput) {
+// Selaraskan gelangsar dengan nilai terkini (selepas seret/cubit pada video)
+function syncSheet() { for (const f of syncers) f(); }
+function slider(min, max, step, value, fmt, onInput, get) {
   const v = el('span', { class: 'val' }, fmt(value));
   const r = el('input', { type: 'range', min, max, step, value });
   r.addEventListener('input', () => { const x = parseFloat(r.value); v.textContent = fmt(x); onInput(x); });
+  if (get) syncers.push(() => { const x = get(); r.value = x; v.textContent = fmt(+r.value); });
   return el('div', { class: 'row' }, el('div', { class: 'grow' }, r), v);
 }
 function switchRow(label, checked, on) {
@@ -643,10 +650,11 @@ function textSheet(L, focus) {
         ta.addEventListener('input', () => { L.text = ta.value; dirty(); tl.render(); });
         body.append(field('Tulisan', ta));
         body.append(field('Gaya cepat', chips([['outline', 'Garis tepi'], ['shadow', 'Bayang'], ['box', 'Kotak'], ['band', 'Jalur hitam'], ['glow', 'Cahaya'], ['plain', 'Biasa'], ['wm', 'Watermark']], null, v => { applyPreset(L, v); dirty(); })));
-        body.append(field('Saiz', slider(14, 220, 1, L.size, x => Math.round(x), x => { L.size = x; dirty(); })));
+        body.append(field('Saiz', slider(14, 220, 1, L.size, x => Math.round(x), x => { L.size = x; dirty(); }, () => L.size)));
+        body.append(field('Putar', slider(-180, 180, 1, L.rot || 0, x => Math.round(x) + '°', x => { L.rot = x; dirty(); }, () => L.rot || 0)));
         body.append(field('Kedudukan', chips([['tl', '↖'], ['t', 'Atas'], ['tr', '↗'], ['c', 'Tengah'], ['b', 'Bawah']], null, v => {
           const pos = { tl: [0.21, 0.135], t: [0.5, 0.15], tr: [0.79, 0.135], c: [0.5, 0.5], b: [0.5, 0.8] }[v]; L.x = pos[0]; L.y = pos[1]; dirty();
-        })), el('p', { class: 'note' }, 'Atau seret teks pada video. Dua jari untuk besar/kecil.'));
+        })), el('p', { class: 'note' }, 'Atau seret teks pada video. Dua jari untuk besar kecil dan pusing. Ketik dua kali pada teks untuk tukar tulisan.'));
         body.append(switchRow('Sepanjang video', L.full, v => { L.full = v; if (!v) { L.start = Math.max(0, Math.min(player.T, totalDur(P) - 1)); L.end = Math.min(totalDur(P), L.start + 3); } dirty(); tl.render(); }));
         if (L.wm) body.append(el('button', { class: 'chip', onclick: async () => { closeSheet(true); P.layers = P.layers.filter(x => x.id !== L.id); sel = null; await addImageLayer(true); } }, 'Guna gambar sebagai watermark'));
         if (focus) { focus = false; setTimeout(() => { ta.focus(); ta.select(); }, 250); }
@@ -688,21 +696,21 @@ function textSheet(L, focus) {
     };
     b.append(el('div', { class: 'tabs' }), body);
     render();
-  });
+  }, { subject: L.id });
 }
 function imageSheet(L) {
   const isV = L.kind === 'video';
   openSheet(L.wm ? 'Watermark gambar' : isV ? 'Video atas video' : 'Gambar', b => {
-    b.append(field('Saiz', slider(3, 150, 1, Math.round(L.w * 100), x => x + '%', x => { L.w = x / 100; dirty(); })));
+    b.append(field('Saiz', slider(3, 150, 1, Math.round(L.w * 100), x => x + '%', x => { L.w = x / 100; dirty(); }, () => Math.round(L.w * 100))));
     b.append(field('Kelegapan', slider(10, 100, 1, Math.round((L.opacity ?? 1) * 100), x => x + '%', x => { L.opacity = x / 100; dirty(); })));
-    b.append(field('Putar', slider(-180, 180, 1, L.rot || 0, x => x + '°', x => { L.rot = x; dirty(); })));
+    b.append(field('Putar', slider(-180, 180, 1, L.rot || 0, x => Math.round(x) + '°', x => { L.rot = x; dirty(); }, () => L.rot || 0)));
     b.append(el('div', { class: 'btn-row' }, el('button', { class: 'chip', onclick: () => { L.flipH = !L.flipH; dirty(); } }, '⇋ Terbalik'), el('button', { class: 'chip', onclick: () => { L.rot = 0; L.flipH = false; imageSheet(L); dirty(); } }, '↺ Set semula')));
     if (isV) b.append(field('Bunyi video ini', slider(0, 200, 5, Math.round((L.vol ?? 1) * 100), x => x + '%', x => { L.vol = x / 100; dirty(false); })));
     b.append(field('Kedudukan', chips([['tl', '↖'], ['t', 'Atas'], ['tr', '↗'], ['c', 'Tengah'], ['b', 'Bawah']], null, v => {
       const pos = { tl: [0.25, 0.16], t: [0.5, 0.18], tr: [0.75, 0.16], c: [0.5, 0.5], b: [0.5, 0.8] }[v]; L.x = pos[0]; L.y = pos[1]; dirty();
-    })), el('p', { class: 'note' }, 'Atau seret pada video. Dua jari untuk besar/kecil.'));
+    })), el('p', { class: 'note' }, 'Atau seret pada video. Dua jari untuk besar kecil dan pusing.'));
     if (!isV) b.append(switchRow('Sepanjang video', L.full, v => { L.full = v; if (!v) { L.start = Math.max(0, Math.min(player.T, totalDur(P) - 1)); L.end = Math.min(totalDur(P), L.start + 3); } dirty(); tl.render(); }));
-  });
+  }, { subject: L.id });
 }
 function overlaySheet() {
   if (needClips()) return;
@@ -822,7 +830,7 @@ function cueSheet(c) {
     b.append(field('Masa', el('div', { class: 'row' }, lab)));
     b.append(el('div', { class: 'btn-row' }, el('button', { class: 'chip', onclick: nud('start', -0.1) }, 'Mula −0.1'), el('button', { class: 'chip', onclick: nud('start', 0.1) }, 'Mula +0.1')));
     b.append(el('div', { class: 'btn-row' }, el('button', { class: 'chip', onclick: nud('end', -0.1) }, 'Tamat −0.1'), el('button', { class: 'chip', onclick: nud('end', 0.1) }, 'Tamat +0.1')));
-  }, { subSample: true, onClose: () => P.subs.cues.sort((a, b) => a.start - b.start) });
+  }, { subSample: true, subject: 'subs', onClose: () => P.subs.cues.sort((a, b) => a.start - b.start) });
 }
 function subsSheet() {
   if (needClips()) return;
@@ -835,8 +843,9 @@ function subsSheet() {
     }
     b.append(el('p', { class: 'note' }, `${S.cues.length} baris${S.name ? ' · ' + S.name : ''}`));
     b.append(switchRow('Tunjuk sari kata', S.on, v => { S.on = v; dirty(); tl.render(); }));
-    b.append(field('Saiz tulisan', slider(28, 100, 1, S.style.size, x => Math.round(x) + (x === 52 ? ' (asal)' : ''), x => { S.style.size = x; dirty(); })));
-    b.append(field('Kedudukan (tinggi rendah)', slider(40, 99, 0.5, +(S.style.bottom * 100).toFixed(1), x => (Math.abs(x - 73.2) < 0.3 ? 'asal' : x.toFixed(0) + '%'), x => { S.style.bottom = x / 100; dirty(); })));
+    b.append(field('Saiz tulisan', slider(28, 100, 1, S.style.size, x => Math.round(x) + (x === 52 ? ' (asal)' : ''), x => { S.style.size = x; dirty(); }, () => S.style.size)));
+    b.append(field('Kedudukan (tinggi rendah)', slider(40, 99, 0.5, +(S.style.bottom * 100).toFixed(1), x => (Math.abs(x - 73.2) < 0.3 ? 'asal' : x.toFixed(0) + '%'), x => { S.style.bottom = x / 100; dirty(); }, () => +(S.style.bottom * 100).toFixed(1))));
+    b.append(el('p', { class: 'note' }, 'Atau seret sari kata pada video untuk alih tinggi rendah. Dua jari untuk besar kecil.'));
     b.append(field('Kegelapan jalur', slider(0, 100, 1, Math.round(S.style.alpha * 100), x => x + '%', x => { S.style.alpha = x / 100; dirty(); })));
     b.append(field('Fon', chips(FONTS.slice(0, 4).map(f => [f.id, f.label]), S.style.font, v => { S.style.font = v; dirty(); })));
     b.append(el('button', { class: 'chip', onclick: () => { S.style = { ...SUB_DEFAULT }; subsSheet(); dirty(); } }, '↺ Kembali ke gaya asal'));
@@ -853,7 +862,7 @@ function subsSheet() {
       el('button', { class: 'chip', onclick: async () => { closeSheet(true); await importSrt(true); subsSheet(); } }, 'Tukar fail .srt'),
       el('button', { class: 'chip', onclick: () => { const a = el('a', { href: URL.createObjectURL(new Blob([toSrt(S.cues)], { type: 'application/x-subrip' })), download: (S.name || 'sari-kata.srt').replace(/(\.srt)?$/i, '_edit.srt') }); a.click(); } }, '⬇ Simpan .srt')));
     b.append(el('button', { class: 'chip', style: 'color:#c81e1e', onclick: async () => { if (await askConfirm('Padam semua sari kata?', '', 'Padam')) { S.cues = []; sel = null; sheetDirty = true; closeSheet(); } } }, 'Padam semua sari kata'));
-  }, { subSample: true });
+  }, { subSample: true, subject: 'subs' });
 }
 function projectSheet() {
   openSheet('Projek', b => {
@@ -1033,9 +1042,34 @@ async function runExport(opts, name) {
 }
 
 // ---------------- sentuhan pada pratonton ----------------
+// Ketik untuk pilih, seret untuk alih, dua jari untuk besar kecil dan pusing, ketik dua kali untuk edit.
 function setupStageTouch() {
-  const cv = $('#preview'); const pts = new Map(); let g = null;
+  const cv = $('#preview'); const pts = new Map(); let g = null; let lastTap = { t: 0, id: null };
   const toCanvas = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  const sheetOpen = () => !$('#sheet').classList.contains('hidden');
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const hitTest = (x, y) => {
+    const pad = 12 * cv.width / Math.max(1, cv.getBoundingClientRect().width);
+    for (const b of [...player.boxes].reverse()) {
+      let px = x, py = y;
+      if (b.rot) { const a = -b.rot * Math.PI / 180, dx = x - b.cx, dy = y - b.cy; px = b.cx + dx * Math.cos(a) - dy * Math.sin(a); py = b.cy + dx * Math.sin(a) + dy * Math.cos(a); }
+      if (px >= b.x - pad && px <= b.x + b.w + pad && py >= b.y - pad && py <= b.y + b.h + pad) return b;
+    }
+    return null;
+  };
+  const twoFinger = () => { const [a, b] = [...pts.values()]; return { d: Math.hypot(a[0] - b[0], a[1] - b[1]), ang: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
+  const resetOrigin = () => {
+    const [p] = pts.values(); g.x0 = p[0]; g.y0 = p[1]; g.d0 = 0;
+    if (g.subs) g.b0 = P.subs.style.bottom;
+    else if (g.clip) { g.lx = g.clip.tf.px || 0; g.ly = g.clip.tf.py || 0; }
+    else { g.lx = g.L.x; g.ly = g.L.y; }
+  };
+  const openEditor = h => {
+    if (h.id === 'subs') { const c = P.subs.cues.find(c => c.id === h.cue); if (c) cueSheet(c); return; }
+    const L = P.layers.find(l => l.id === h.id); if (!L) return;
+    if (L.kind === 'text') { textTab = 'teks'; textSheet(L, true); } else imageSheet(L);
+  };
+  cv.addEventListener('contextmenu', e => e.preventDefault());
   cv.addEventListener('pointerdown', e => {
     if (pickCb) {
       const [x, y] = toCanvas(e);
@@ -1043,23 +1077,37 @@ function setupStageTouch() {
       const hx = '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join('');
       const cb = pickCb; endPick(); cb(hx); toast('Warna diambil ' + hx.toUpperCase()); return;
     }
+    if (!P) return;
+    e.preventDefault();
     cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, toCanvas(e));
     if (pts.size === 1) {
       const [x, y] = pts.get(e.pointerId);
-      const hit = [...player.boxes].reverse().find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
-      if (hit && hit.id !== 'subs') {
+      const hit = hitTest(x, y);
+      const subj = hit ? hit.id : null;
+      if (sheetOpen()) {
+        // Panel terbuka: hanya item dalam video boleh disentuh; item lain tutup panel dahulu
+        if (!hit) { g = null; return; }
+        if (sheetSubject !== subj) closeSheet();
+      }
+      if (hit && player.playing) player.pause();
+      if (hit && hit.id === 'subs') {
+        if (!(sel?.kind === 'cue' && sel.id === hit.cue)) { sel = { kind: 'cue', id: hit.cue }; refresh(); }
+        g = { subs: true, hit, x0: x, y0: y, b0: P.subs.style.bottom, moved: false };
+      } else if (hit) {
         const L = P.layers.find(l => l.id === hit.id);
+        if (!L) { g = null; return; }
         if (!(sel?.kind === 'layer' && sel.id === L.id)) { sel = { kind: 'layer', id: L.id }; refresh(); }
-        g = { L, x0: x, y0: y, lx: L.x, ly: L.y, moved: false };
-      } else if (hit && hit.id === 'subs') { sel = { kind: 'cue', id: hit.cue }; refresh(); g = null; }
-      else if (sel?.kind === 'clip' && !player.playing) {
+        g = { L, hit, x0: x, y0: y, lx: L.x, ly: L.y, moved: false };
+      } else if (sel?.kind === 'clip' && !player.playing) {
         const c = P.clips.find(x => x.id === sel.id); const tf = tfOf(c);
         g = { clip: c, x0: x, y0: y, lx: tf.px || 0, ly: tf.py || 0, moved: false };
       }
-      else { g = null; if (player.playing) player.pause(); else if (sel) { sel = null; refresh(); } else player.play(); }
+      else { g = null; lastTap = { t: 0, id: null }; if (player.playing) player.pause(); else if (sel) { sel = null; refresh(); } else player.play(); }
     } else if (pts.size === 2 && g) {
-      const [a, b] = [...pts.values()]; g.d0 = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      g.s0 = g.clip ? (g.clip.tf.zoom || 1) : g.L.kind === 'text' ? g.L.size : g.L.w;
+      const f = twoFinger(); g.d0 = f.d; g.a0 = f.ang; g.moved = true;
+      if (g.subs) g.s0 = P.subs.style.size;
+      else if (g.clip) g.s0 = g.clip.tf.zoom || 1;
+      else { g.s0 = g.L.kind === 'text' ? g.L.size : g.L.w; g.r0 = g.L.rot || 0; }
     }
   });
   cv.addEventListener('pointermove', e => {
@@ -1067,29 +1115,52 @@ function setupStageTouch() {
     pts.set(e.pointerId, toCanvas(e));
     if (!g) return;
     if (pts.size >= 2 && g.d0) {
-      const [a, b] = [...pts.values()]; const d = Math.hypot(a[0] - b[0], a[1] - b[1]); const f = d / g.d0;
-      if (g.clip) g.clip.tf.zoom = Math.max(0.3, Math.min(5, g.s0 * f));
-      else if (g.L.kind === 'text') g.L.size = Math.max(10, Math.min(300, g.s0 * f)); else g.L.w = Math.max(0.03, Math.min(1.5, g.s0 * f));
-      g.moved = true; player.draw(); return;
+      const t = twoFinger(); const f = t.d / g.d0;
+      if (g.subs) P.subs.style.size = clamp(Math.round(g.s0 * f), 28, 100);
+      else if (g.clip) g.clip.tf.zoom = clamp(g.s0 * f, 0.3, 5);
+      else {
+        if (g.L.kind === 'text') g.L.size = clamp(Math.round(g.s0 * f), 10, 300); else g.L.w = clamp(g.s0 * f, 0.03, 1.5);
+        let r = g.r0 + (t.ang - g.a0) * 180 / Math.PI;
+        r = ((r + 540) % 360) - 180;
+        for (const s of [-180, -90, 0, 90, 180]) if (Math.abs(r - s) < 5) r = s;
+        g.L.rot = Math.round(r) === -180 ? 180 : Math.round(r);
+      }
+      player.draw(); return;
     }
     const [x, y] = pts.get(e.pointerId);
+    if (Math.abs(x - g.x0) + Math.abs(y - g.y0) > 6 * cv.width / Math.max(1, cv.getBoundingClientRect().width)) g.moved = true;
+    if (!g.moved) return;
+    if (g.subs) {
+      let b = g.b0 + (y - g.y0) / cv.height;
+      if (Math.abs(b - SUB_DEFAULT.bottom) < 0.008) b = SUB_DEFAULT.bottom;
+      P.subs.style.bottom = clamp(b, 0.40, 0.99);
+      player.draw(); return;
+    }
     if (g.clip) {
       g.clip.tf.px = g.lx + (x - g.x0) / cv.width; g.clip.tf.py = g.ly + (y - g.y0) / cv.height;
       if (Math.abs(g.clip.tf.px) < 0.012) g.clip.tf.px = 0; if (Math.abs(g.clip.tf.py) < 0.008) g.clip.tf.py = 0;
-      if (Math.abs(x - g.x0) + Math.abs(y - g.y0) > 4) g.moved = true;
       player.draw(); return;
     }
     let nx = g.lx + (x - g.x0) / cv.width, ny = g.ly + (y - g.y0) / cv.height;
     if (Math.abs(nx - 0.5) < 0.015) nx = 0.5;
     if (Math.abs(ny - 0.5) < 0.01) ny = 0.5;
-    if (Math.abs(x - g.x0) + Math.abs(y - g.y0) > 4) g.moved = true;
-    g.L.x = Math.max(-0.2, Math.min(1.2, nx)); g.L.y = Math.max(-0.2, Math.min(1.2, ny));
+    g.L.x = clamp(nx, -0.2, 1.2); g.L.y = clamp(ny, -0.2, 1.2);
     player.draw();
   });
   const up = e => {
+    if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
-    if (pts.size === 0 && g) { if (g.moved) commit(); g = null; }
-    else if (pts.size === 1 && g) { const [p] = pts.values(); g.x0 = p[0]; g.y0 = p[1]; if (g.clip) { g.lx = g.clip.tf.px || 0; g.ly = g.clip.tf.py || 0; } else { g.lx = g.L.x; g.ly = g.L.y; } g.d0 = 0; }
+    if (pts.size === 0 && g) {
+      const done = g; g = null;
+      if (done.moved) {
+        lastTap = { t: 0, id: null };
+        if (sheetOpen()) { sheetDirty = true; syncSheet(); } else commit();
+      } else if (done.hit) {
+        const now = performance.now();
+        if (lastTap.id === done.hit.id && now - lastTap.t < 380) { lastTap = { t: 0, id: null }; openEditor(done.hit); }
+        else lastTap = { t: now, id: done.hit.id };
+      }
+    } else if (pts.size === 1 && g) resetOrigin();
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 }
