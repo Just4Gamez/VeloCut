@@ -2,51 +2,30 @@
 import { clipAt, clipDur, totalDur } from './model.js';
 import { drawLayers, drawClip } from './render.js';
 import { files, bitmaps } from './media.js';
+import { Stream, dropSource } from './wcplay.js';
 
-const urls = new Map();
-const urlOf = id => { if (!urls.has(id)) urls.set(id, URL.createObjectURL(files.get(id))); return urls.get(id); };
-export function forgetUrl(id) { if (urls.has(id)) { URL.revokeObjectURL(urls.get(id)); urls.delete(id); } }
+export function forgetUrl(id) { dropSource(id); }
 
 export class Player {
   constructor(canvas, host) {
     this.canvas = canvas; this.ctx = canvas.getContext('2d');
-    this.host = host; this.p = null; this.T = 0; this.playing = false;
+    this.p = null; this.T = 0; this.playing = false;
     this.onTime = () => { }; this.onState = () => { }; this.selected = null; this.boxes = [];
-    this.vids = [0, 1].map(() => this.mkMedia('video'));
-    this.active = 0; this.music = new Map(); this.ovl = new Map(); this.actx = null;
+    // klip utama dan lapisan video dimainkan dengan penyahkod telefon (lihat wcplay.js)
+    this.main = this.mkStream();
+    this.music = new Map(); this.ovl = new Map(); this.actx = null;
     this.pendingSeek = null; this.seeking = false;
     this.loop = this.loop.bind(this);
   }
-  mkMedia(tag) {
-    const el = document.createElement(tag);
-    el.playsInline = true; el.preload = 'auto'; el.crossOrigin = 'anonymous';
-    el.setAttribute('playsinline', '');
-    el.className = 'hidden-media';
-    this.host.appendChild(el);
-    el.addEventListener('seeked', () => { if (!this.playing) this.draw(); this.seeking = false; this.flushSeek(); });
-    el.addEventListener('loadeddata', () => { if (!this.playing) this.draw(); });
-    return el;
+  mkStream() {
+    return new Stream(() => this.actx, () => { if (!this.playing) this.draw(); });
   }
   ensureAudio() {
-    if (this.actx) { if (this.actx.state !== 'running') this.actx.resume(); return; }
+    if (this.actx) { return this.actx.state !== 'running' ? this.actx.resume() : null; }
     try {
       this.actx = new AudioContext();
-      for (const el of this.vids) this.route(el);
-      for (const el of this.music.values()) this.route(el);
-      for (const el of this.ovl.values()) this.route(el);
+      return this.actx.state !== 'running' ? this.actx.resume() : null;
     } catch (e) { console.warn('audio ctx', e); }
-  }
-  route(el) {
-    if (!this.actx || el._gain) return;
-    try {
-      const src = this.actx.createMediaElementSource(el);
-      const g = this.actx.createGain(); src.connect(g).connect(this.actx.destination); el._gain = g;
-    } catch (e) { console.warn(e); }
-  }
-  setGain(el, v) {
-    v = Math.max(0, v);
-    if (el._gain) { el._gain.gain.value = v; el.volume = 1; } else el.volume = Math.min(1, v);
-    el.muted = v === 0;
   }
   setProject(p) {
     this.p = p;
@@ -54,20 +33,16 @@ export class Player {
     if (this.T > total) this.T = total;
     // muzik: satu elemen audio bagi setiap item
     const keep = new Set(p.music.map(m => m.id));
-    for (const [id, el] of this.music) if (!keep.has(id)) { el.pause(); el.remove(); this.music.delete(id); }
+    for (const [id, st] of this.music) if (!keep.has(id)) { st.stop(); this.music.delete(id); }
     for (const m of p.music) {
-      if (!this.music.has(m.id) && files.has(m.media)) {
-        const el = this.mkMedia('audio'); el.src = urlOf(m.media); this.route(el); this.music.set(m.id, el);
-      }
+      if (!this.music.has(m.id) && files.has(m.media)) this.music.set(m.id, this.mkStream());
     }
     // video atas video (overlay)
     const vk = new Set(p.layers.filter(l => l.kind === 'video').map(l => l.id));
-    for (const [id, el] of this.ovl) if (!vk.has(id)) { el.pause(); el.remove(); this.ovl.delete(id); }
+    for (const [id, st] of this.ovl) if (!vk.has(id)) { st.stop(); this.ovl.delete(id); }
     for (const L of p.layers) {
       if (L.kind !== 'video' || !files.has(L.media)) continue;
-      let el = this.ovl.get(L.id);
-      if (!el) { el = this.mkMedia('video'); this.route(el); this.ovl.set(L.id, el); }
-      if (el._media !== L.media) { el._media = L.media; el.src = urlOf(L.media); }
+      if (!this.ovl.has(L.id)) this.ovl.set(L.id, this.mkStream());
     }
     this.resize();
     if (!this.playing) this.seek(this.T, true);
@@ -75,15 +50,18 @@ export class Player {
   syncOverlays(playing) {
     for (const L of this.p.layers) {
       if (L.kind !== 'video') continue;
-      const el = this.ovl.get(L.id); if (!el) continue;
+      const st = this.ovl.get(L.id); if (!st) continue;
+      const m = this.p.media[L.media]; if (!m) continue;
       const on = this.T >= L.start && this.T < L.end;
-      if (!on) { if (!el.paused) el.pause(); continue; }
+      if (!on) { if (st.running) st.stop(); continue; }
       const target = (L.in || 0) + (this.T - L.start);
-      this.setGain(el, L.vol ?? 1);
+      st.setGain(L.vol ?? 1);
       if (playing) {
-        if (el.paused) { el.currentTime = target; el.play().catch(() => { }); }
-        else if (Math.abs(el.currentTime - target) > 0.35) el.currentTime = target;
-      } else { if (!el.paused) el.pause(); if (Math.abs(el.currentTime - target) > 0.04) el.currentTime = target; }
+        if (!st.running || Math.abs(st.time() - target) > 0.35) st.start(m, target, 1);
+      } else {
+        if (st.running) st.stop();
+        if (!st.hasFrameAt(m, target)) st.show(m, target);
+      }
     }
   }
   resize() {
@@ -118,26 +96,19 @@ export class Player {
     if (!c) { this.draw(); return; }
     const m = this.p.media[c.clip.media];
     if (m?.type === 'video' && files.has(m.id)) {
-      const el = this.loadInto(this.active, m.id);
-      const target = c.src;
-      if (Math.abs(el.currentTime - target) > 0.01 || el.readyState < 2) {
-        this.seeking = true; el.currentTime = target;
-        clearTimeout(this._seekTimer); this._seekTimer = setTimeout(() => { this.seeking = false; this.flushSeek(); }, 1500);
-      }
+      this.main.stop();
+      if (!this.main.hasFrameAt(m, c.src)) this.main.show(m, c.src);
     }
     this.syncOverlays(false);
     this.draw();
-  }
-  loadInto(slot, mediaId) {
-    const el = this.vids[slot];
-    if (el._media !== mediaId) { el._media = mediaId; el.src = urlOf(mediaId); el.load(); }
-    return el;
   }
 
   // --- main ---
   async play() {
     if (!this.p || !this.p.clips.length) return;
-    this.ensureAudio();
+    const r = this.ensureAudio();
+    // tunggu jam bunyi hidup (sekejap sahaja), supaya gambar dan bunyi seiring
+    if (r) await Promise.race([r.catch(() => { }), new Promise(z => setTimeout(z, 600))]);
     if (this.T >= this.total - 0.05) this.T = 0;
     this.playing = true; this.onState(true);
     await this.startAt(this.T);
@@ -145,36 +116,21 @@ export class Player {
   }
   pause() {
     this.playing = false;
-    for (const el of this.vids) el.pause();
-    for (const el of this.music.values()) el.pause();
-    for (const el of this.ovl.values()) el.pause();
+    this.main.stop();
+    for (const st of this.music.values()) st.stop();
+    for (const st of this.ovl.values()) st.stop();
     this.onState(false); this.draw(); this.onTime(this.T);
   }
   async startAt(t) {
     const c = clipAt(this.p, t); if (!c) return;
     this.cur = c.i;
     const m = this.p.media[c.clip.media];
-    for (const el of this.vids) el.pause();
+    this.main.stop();
     this.clock = { perf: performance.now(), t };
     if (m?.type === 'video' && files.has(m.id)) {
-      const el = this.loadInto(this.active, m.id);
-      el.playbackRate = c.clip.speed || 1;
-      el.preservesPitch = true;
-      this.setGain(el, this.clipGain(c.clip, t - c.start, c.end - c.start));
-      if (Math.abs(el.currentTime - c.src) > 0.05) el.currentTime = c.src;
-      try { await el.play(); } catch (e) { console.warn(e); }
+      this.main.setGain(this.clipGain(c.clip, t - c.start, c.end - c.start));
+      await this.main.start(m, c.src, c.clip.speed || 1);
     }
-    this.preloadNext(c.i);
-  }
-  preloadNext(i) {
-    const n = this.p.clips[i + 1];
-    if (!n) return;
-    const m = this.p.media[n.media];
-    if (m?.type !== 'video' || !files.has(m.id)) return;
-    const other = 1 - this.active;
-    if (this.vids[this.active]._media === m.id) return; // fail sama, guna elemen yang sama
-    const el = this.loadInto(other, m.id);
-    if (Math.abs(el.currentTime - n.in) > 0.05) el.currentTime = n.in;
   }
   loop() {
     if (!this.playing) return;
@@ -185,9 +141,9 @@ export class Player {
     const m = c0 ? this.p.media[c0.media] : null;
     let T;
     if (m?.type === 'video' && files.has(m.id)) {
-      const el = this.vids[this.active];
-      T = st + (el.currentTime - c0.in) / (c0.speed || 1);
-      if (el.currentTime >= c0.out - 0.03 || el.ended) T = st + clipDur(c0);
+      const src = this.main.time();
+      T = st + (src - c0.in) / (c0.speed || 1);
+      if (src >= c0.out - 0.03 || this.main.ended) T = st + clipDur(c0);
       else T = Math.max(st, T);
     } else {
       T = this.clock.t + (performance.now() - this.clock.perf) / 1000;
@@ -197,12 +153,9 @@ export class Player {
     if (T >= this.total - 0.001) { this.T = this.total; this.pause(); return; }
     if (T >= end - 0.001 && this.cur < this.p.clips.length - 1) {
       // tukar ke klip seterusnya
-      const next = this.p.clips[this.cur + 1];
-      const nm = this.p.media[next.media];
-      if (nm?.type === 'video' && this.vids[1 - this.active]._media === nm.id && this.vids[this.active]._media !== nm.id) this.active = 1 - this.active;
       this.startAt(end + 0.0001);
     }
-    if (m?.type === 'video') { const d = clipDur(c0); this.setGain(this.vids[this.active], this.clipGain(c0, this.T - st, d)); }
+    if (m?.type === 'video') { const d = clipDur(c0); this.main.setGain(this.clipGain(c0, this.T - st, d)); }
     this.syncMusic(true);
     this.syncOverlays(true);
     this.draw();
@@ -217,23 +170,23 @@ export class Player {
   }
   mediaOf(L) {
     if (L.kind === 'image') { const b = bitmaps.get(L.media); return b ? { src: b, w: b.width, h: b.height, rot: 0 } : null; }
-    if (L.kind === 'video') { const el = this.ovl.get(L.id); return el && el.readyState >= 2 && el.videoWidth ? { src: el, w: el.videoWidth, h: el.videoHeight, rot: 0 } : null; }
+    if (L.kind === 'video') { const st = this.ovl.get(L.id); const f = st && st.media === L.media && st.frame; return f ? { src: f.canvas, w: f.canvas.width, h: f.canvas.height, rot: 0 } : null; }
     return null;
   }
   syncMusic(playing) {
     for (const mu of this.p.music) {
-      const el = this.music.get(mu.id); if (!el) continue;
+      const st = this.music.get(mu.id); const md = this.p.media[mu.media];
+      if (!st || !md) continue;
       const len = mu.out - mu.in;
       const rel = this.T - mu.start;
       const on = playing && rel >= 0 && rel < len;
-      if (!on) { if (!el.paused) el.pause(); continue; }
+      if (!on) { if (st.running) st.stop(); continue; }
       const target = mu.in + rel;
       let g = mu.vol ?? 1;
       if (mu.fadeIn) g *= Math.min(1, rel / 1.5);
       if (mu.fadeOut) g *= Math.min(1, (len - rel) / 1.5);
-      this.setGain(el, g);
-      if (el.paused) { el.currentTime = target; el.play().catch(() => { }); }
-      else if (Math.abs(el.currentTime - target) > 0.35) el.currentTime = target;
+      st.setGain(g);
+      if (!st.running || Math.abs(st.time() - target) > 0.35) st.start(md, target, 1, true);
     }
   }
   draw() {
@@ -245,9 +198,9 @@ export class Player {
     if (c) {
       const m = p.media[c.clip.media];
       if (m?.type === 'video') {
-        const el = this.vids[this.active];
+        const f = this.main.media === m.id && this.main.frame;
         const prog = (this.T - c.start) / Math.max(0.001, c.end - c.start);
-        if (el._media === m.id && el.readyState >= 2 && el.videoWidth) drawClip(ctx, W, H, el, el.videoWidth, el.videoHeight, 0, c.clip.tf, prog);
+        if (f) drawClip(ctx, W, H, f.canvas, f.canvas.width, f.canvas.height, 0, c.clip.tf, prog);
       } else if (m?.type === 'image') {
         const b = bitmaps.get(m.id); if (b) drawClip(ctx, W, H, b, b.width, b.height, 0, c.clip.tf, (this.T - c.start) / Math.max(0.001, c.end - c.start));
       }
