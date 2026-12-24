@@ -125,6 +125,7 @@ function showHome() {
     list.append(el('div', { class: 'proj', onclick: () => openProject(it.id) },
       it.thumb ? el('img', { src: it.thumb, alt: '' }) : el('div', { class: 'ph' }),
       el('div', { class: 'meta' }, el('div', { class: 'nm' }, it.name), el('div', { class: 'sub' }, `${fmtTime(it.dur, false)} · ${d.toLocaleDateString('ms-MY')} ${d.toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit' })}`)),
+      el('button', { class: 'dup', onclick: e => { e.stopPropagation(); duplicateProject(it); } }, 'Salin'),
       el('button', {
         class: 'del', onclick: e => {
           e.stopPropagation();
@@ -136,6 +137,30 @@ function showHome() {
         }
       }, 'Padam')));
   }
+}
+
+// Salin projek: semua klip, potongan, teks, sari kata dan tetapan. Video asal dalam telefon
+// tidak disalin (kedua-dua projek guna fail yang sama), jadi padam satu tidak menjejaskan yang lain.
+function duplicateProject(it) {
+  let p;
+  try { p = JSON.parse(localStorage.getItem(KEY_P(it.id))); } catch { }
+  if (!p) { toast('Projek tidak dapat disalin.'); return; }
+  const names = new Set(loadIndex().map(x => x.name));
+  let name = `${p.name} (salinan)`, n = 2;
+  while (names.has(name)) name = `${p.name} (salinan ${n++})`;
+  p.id = uid(); p.name = name; p.created = p.updated = Date.now();
+  try {
+    localStorage.setItem(KEY_P(p.id), JSON.stringify(p));
+    const idx = loadIndex();
+    const at = Math.max(0, idx.findIndex(x => x.id === it.id));
+    idx.splice(at, 0, { id: p.id, name: p.name, updated: p.updated, dur: totalDur(p), thumb: it.thumb || null });
+    saveIndex(idx);
+  } catch (e) {
+    try { localStorage.removeItem(KEY_P(p.id)); } catch { }
+    toast('Ruang simpanan pelayar penuh. Projek tidak dapat disalin.'); return;
+  }
+  showHome();
+  toast(`"${name}" dibuat`);
 }
 
 async function newProjectFlow() {

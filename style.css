@@ -32,6 +32,7 @@ button{font:inherit;color:inherit;border:none;background:none;cursor:pointer}
 .proj .nm{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .proj .sub{color:var(--ink2);font-size:14px;margin-top:3px}
 .proj .del{font-size:15px;color:#ff8a8a;padding:10px;font-weight:700}
+.proj .dup{font-size:15px;color:#8cc2ff;padding:10px 6px;font-weight:700}
 .empty{color:var(--ink2);text-align:center;padding:18px;border:2px dashed var(--line);border-radius:16px}
 .foot-note{color:var(--ink2);font-size:13px;text-align:center;margin-top:auto}
 
