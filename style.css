@@ -18,7 +18,7 @@ button{font:inherit;color:inherit;border:none;background:none;cursor:pointer}
 .home-head{text-align:center;margin:10px 0 6px}
 .logo{font-size:38px;font-weight:800;letter-spacing:-1px}
 .logo b{color:#5aa2ff}
-.logo-mark{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:14px;background:var(--pink);color:#fff;font-size:22px;vertical-align:6px;margin-right:4px}
+.logo-mark{display:inline-block;width:48px;height:48px;border-radius:14px;background:#fff;vertical-align:-8px;margin-right:6px}
 .tag{margin:4px 0 0;color:var(--ink2);font-size:16px}
 .big-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:58px;border-radius:16px;font-size:19px;font-weight:700;background:var(--soft);border:2px solid var(--line);text-decoration:none;color:var(--ink)}
 .big-btn.primary{background:var(--pink);border-color:var(--pink);color:#fff}
