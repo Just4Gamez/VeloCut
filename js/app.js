@@ -971,6 +971,8 @@ async function main() {
     $('#tNow').textContent = fmtTime(t) + (dbg ? ' [' + (player.actx?.state || '-') + ' ' + player.main.nodes.size + ' ' + (player.main.played || 0) + ']' : '');
     if (player.playing) tl.setTime(t);
   };
+  // semakan sahaja (?semak): tekan masa untuk lompat 5 minit ke depan
+  if (dbg) $('#tNow').addEventListener('click', () => { const t = (player.T + 300) % Math.max(1, player.total); if (player.playing) player.seek(t); else { player.seek(t); tl.setTime(t); } });
   player.onState = on => { $('#btnPlay').textContent = on ? '❚❚' : '▶'; };
   tl.onSeek = t => { if (player.playing) player.pause(); player.seek(t); };
   tl.onSelect = s => { sel = s; refresh(); };
