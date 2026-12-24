@@ -105,3 +105,55 @@ export function thumbAt(id, t) {
 export function matchFile(media, file) {
   return media.name === file.name && media.size === file.size;
 }
+
+// Cari kawasan video sebenar dalam fail yang ada jalur hitam (contoh: rakaman skrin live
+// yang ada bar status, jalur hitam atas/bawah). Pulangkan {x,y,w,h} (pecahan 0..1) atau null.
+export async function detectBox(m) {
+  if (m.type !== 'video' || !files.has(m.id)) return null;
+  if ('box' in m) return m.box;
+  const input = new Input({ source: new BlobSource(files.get(m.id)), formats: ALL_FORMATS });
+  let box = null;
+  try {
+    const v = await input.getPrimaryVideoTrack();
+    const SW = 96, SH = Math.max(24, Math.round(SW * (m.h || 16) / (m.w || 9)));
+    const sink = new CanvasSink(v, { width: SW, height: SH, fit: 'fill' });
+    const N = 8;
+    const ts = Array.from({ length: N }, (_, i) => m.first + m.duration * (0.06 + 0.88 * i / (N - 1)));
+    const dark = new Float32Array(SW * SH); let n = 0;
+    for await (const wc of sink.canvasesAtTimestamps(ts)) {
+      if (!wc) continue;
+      const d = wc.canvas.getContext('2d').getImageData(0, 0, SW, SH).data;
+      for (let i = 0; i < SW * SH; i++) {
+        const l = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+        if (l < 32) dark[i]++;
+      }
+      n++;
+    }
+    if (n >= 3) {
+      // baris/lajur "hitam" = >=90% piksel gelap dalam semua bingkai yang diambil
+      const rowBlack = y => { let s = 0; for (let x = 0; x < SW; x++) s += dark[y * SW + x]; return s / (SW * n) >= 0.9; };
+      const colBlack = x => { let s = 0; for (let y = 0; y < SH; y++) s += dark[y * SW + x]; return s / (SH * n) >= 0.9; };
+      // cari jalur hitam paling dalam dekat tepi (dalam 30% dari tepi); buang semua di luarnya
+      const edge = (len, isBlack, fromEnd) => {
+        const lim = Math.floor(len * 0.3); let cut = 0, run = 0;
+        for (let i = 0; i < lim; i++) {
+          const k = fromEnd ? len - 1 - i : i;
+          if (isBlack(k)) { run++; if (run >= 2) cut = i + 1; } else run = 0;
+        }
+        return cut;
+      };
+      const t = edge(SH, rowBlack, false), b = edge(SH, rowBlack, true);
+      const l = edge(SW, colBlack, false), r = edge(SW, colBlack, true);
+      const h = SH - t - b, w = SW - l - r;
+      if ((t || b || l || r) && h >= SH * 0.4 && w >= SW * 0.4) {
+        const pad = 0.004; // sedikit ke dalam supaya tiada garis tepi
+        box = { x: l / SW + (l ? pad : 0), y: t / SH + (t ? pad : 0), w: 0, h: 0 };
+        box.w = (SW - r) / SW - (r ? pad : 0) - box.x;
+        box.h = (SH - b) / SH - (b ? pad : 0) - box.y;
+      }
+    }
+  } catch (e) { console.warn('cari tepi hitam', e); }
+  finally { input.dispose?.(); }
+  m.box = box;
+  return box;
+}
