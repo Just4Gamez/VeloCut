@@ -163,7 +163,7 @@ export class Stream {
           if (off >= buffer.duration) { node.disconnect(); continue; }
           node.start(now, off);
         }
-        this.nodes.add(node);
+        this.nodes.add(node); this.played = (this.played || 0) + 1;
         node.onended = () => { this.nodes.delete(node); try { node.disconnect(); } catch { } };
         // jangan baca terlalu jauh ke depan
         while (tok === this.token && when - ctx.currentTime > 1.5) await sleep(120);
