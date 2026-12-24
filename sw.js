@@ -1,5 +1,5 @@
 // VeloCut: simpan fail app supaya boleh dibuka tanpa internet.
-const CACHE = 'velocut-v1';
+const CACHE = 'velocut-v2';
 self.addEventListener('install', e => { self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });
 self.addEventListener('fetch', e => {

@@ -86,10 +86,11 @@ button{font:inherit;color:inherit;border:none;background:none;cursor:pointer}
 .add-hint{position:absolute;color:var(--ink2);font-size:13px;white-space:nowrap}
 
 /* bar alat */
-.toolbar{flex:none;display:flex;gap:4px;overflow-x:auto;padding:6px 6px calc(6px + var(--safe-b));background:var(--soft);scrollbar-width:none}
+.toolbar{flex:none;display:flex;gap:2px;overflow-x:auto;padding:6px 6px calc(6px + var(--safe-b));background:var(--soft);scrollbar-width:none}
 .toolbar::-webkit-scrollbar{display:none}
-.tool{flex:1 0 auto;min-width:56px;padding:0 4px;height:66px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:12.5px;font-weight:700;color:var(--ink)}
-.tool .ic{font-size:23px;line-height:1.1}
+.tool{flex:1 0 auto;min-width:41px;padding:0 4px;height:58px;border-radius:14px;display:flex;align-items:center;justify-content:center;color:var(--ink);-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.tool .ic{width:28px;height:28px;display:block;pointer-events:none}
+.tool-tip{position:fixed;z-index:60;background:#ffffff;color:#071d33;font-weight:800;font-size:15px;padding:8px 12px;border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.4);pointer-events:none;white-space:nowrap}
 .tool:active{background:var(--soft)}
 .tool.back{background:var(--soft)}
 .tool.danger{color:#ff8a8a}

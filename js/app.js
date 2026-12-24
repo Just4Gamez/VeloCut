@@ -369,63 +369,109 @@ function onTlEdit(kind, id, side, dt) {
 function onTlEditEnd(kind) { dragOrig = null; if (kind === 'cue') P.subs.cues.sort((a, b) => a.start - b.start); commit(); }
 
 // ---------------- bar alat ----------------
-function tool(ic, label, fn, extra = '') { return el('button', { class: 'tool ' + extra, onclick: fn }, el('span', { class: 'ic' }, ic), label); }
+// Ikon bar bawah (garis, satu gaya). Tiada tulisan; tekan lama untuk lihat nama butang.
+const ICONS = {
+  addClip: '<rect x="2" y="6" width="14" height="12" rx="2"/><path d="M16 10.5l6-3.5v10l-6-3.5"/><path d="M9 9v6M6 12h6"/>',
+  text: '<path d="M5 7V4h14v3M12 4v16M8.5 20h7"/>',
+  srt: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M6 11h12M6 15h5M13 15h5"/>',
+  layer: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-5-5L5 21"/>',
+  music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  watermark: '<path d="M12 2.7C8 7.6 6 11 6 14.5a6 6 0 0 0 12 0C18 11 16 7.6 12 2.7z"/>',
+  mixer: '<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>',
+  project: '<rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M9 6H8.5V8M15 18h.5v-2"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  split: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>',
+  trimL: '<path d="M4 4v16M20 12H8M12 8l-4 4 4 4"/>',
+  trimR: '<path d="M20 4v16M4 12h12M12 8l4 4-4 4"/>',
+  volume: '<path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
+  speed: '<path d="M4.6 18.5a9 9 0 1 1 14.8 0"/><path d="M12 14l4.5-5"/><circle cx="12" cy="14" r="1.6"/>',
+  crop: '<path d="M6 2v14a2 2 0 0 0 2 2h14M2 6h14a2 2 0 0 1 2 2v14"/>',
+  moveL: '<rect x="12" y="6" width="10" height="12" rx="2"/><path d="M9 12H2M5.5 8.5L2 12l3.5 3.5"/>',
+  moveR: '<rect x="2" y="6" width="10" height="12" rx="2"/><path d="M15 12h7M18.5 8.5L22 12l-3.5 3.5"/>',
+  copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14M10 11v6M14 11v6"/>',
+  edit: '<path d="M16.5 3.5l4 4L8 20H4v-4L16.5 3.5z"/><path d="M13.5 6.5l4 4"/>',
+  style: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.9-.7-1.4-.7-2.3 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.7 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/>',
+  moveHere: '<path d="M17 4v17M13.5 3h7L17 7z"/><path d="M2 14h10M9 11l3 3-3 3"/>',
+};
+const svgIcon = name => '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICONS[name] + '</svg>';
+let tipT;
+function showTip(btn, label) {
+  let t = $('#toolTip');
+  if (!t) { t = el('div', { id: 'toolTip', class: 'tool-tip hidden' }); document.body.append(t); }
+  t.textContent = label; t.classList.remove('hidden');
+  const r = btn.getBoundingClientRect(), w = t.offsetWidth;
+  t.style.left = Math.max(6, Math.min(window.innerWidth - w - 6, r.left + r.width / 2 - w / 2)) + 'px';
+  t.style.top = (r.top - t.offsetHeight - 8) + 'px';
+  clearTimeout(tipT); tipT = setTimeout(hideTip, 1600);
+}
+function hideTip() { $('#toolTip')?.classList.add('hidden'); }
+function tool(ic, label, fn, extra = '') {
+  const b = el('button', { class: 'tool ' + extra, 'aria-label': label, title: label, html: svgIcon(ic) });
+  let timer = null, long = false;
+  b.addEventListener('pointerdown', () => { long = false; clearTimeout(timer); timer = setTimeout(() => { long = true; showTip(b, label); }, 450); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, () => clearTimeout(timer));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+  // tekan lama hanya tunjuk nama, tidak jalankan butang
+  b.addEventListener('click', e => { if (long) { long = false; return; } hideTip(); fn(e); });
+  return b;
+}
 function renderToolbar() {
   const tb = $('#toolbar'); tb.innerHTML = '';
   const it = findSel();
   if (!it) { sel = null; }
   if (!sel) {
     tb.append(
-      tool('🎬', '＋ Klip', async () => addClipFiles(await pick('#pickClips'))),
-      tool('🅣', 'Teks', () => addText()),
-      tool('🆂', 'SRT', () => subsSheet()),
-      tool('🖼', 'Lapisan', () => overlaySheet()),
-      tool('🎵', 'Muzik', () => addMusic()),
-      tool('💧', 'Watermark', () => addWatermark()),
-      tool('🎚', 'Campur bunyi', () => mixerSheet()),
-      tool('📐', 'Projek', () => projectSheet()),
+      tool('addClip', 'Tambah klip', async () => addClipFiles(await pick('#pickClips'))),
+      tool('text', 'Teks', () => addText()),
+      tool('srt', 'Sari kata SRT', () => subsSheet()),
+      tool('layer', 'Lapisan foto/video', () => overlaySheet()),
+      tool('music', 'Muzik', () => addMusic()),
+      tool('watermark', 'Watermark', () => addWatermark()),
+      tool('mixer', 'Campur bunyi', () => mixerSheet()),
+      tool('project', 'Saiz projek', () => projectSheet()),
     );
     return;
   }
-  const close = tool('✕', 'Tutup', () => { sel = null; refresh(); }, 'back');
+  const close = tool('close', 'Tutup', () => { sel = null; refresh(); }, 'back');
   const names = { clip: 'Klip', layer: it.wm ? 'Watermark' : it.kind === 'image' ? 'Gambar' : it.kind === 'video' ? 'Video atas' : 'Teks', cue: 'Sari kata', music: 'Muzik' };
   tb.append(close, el('span', { class: 'sel-name' }, names[sel.kind]));
   if (sel.kind === 'clip') {
     const img = P.media[it.media]?.type === 'image';
     tb.append(
-      tool('✂', 'Belah', splitAt),
-      tool('⇤', 'Potong awal', () => trimTo('l')),
-      tool('⇥', 'Potong hujung', () => trimTo('r')),
-      img ? null : tool('🔊', 'Bunyi', () => clipAudioSheet(it)),
-      img ? null : tool('⏩', 'Laju', () => speedSheet(it)),
-      tool('⛶', 'Ubah bentuk', () => transformSheet(it)),
-      tool('◀', 'Alih kiri', () => moveClip(-1)),
-      tool('▶', 'Alih kanan', () => moveClip(1)),
-      tool('⧉', 'Salin', duplicate),
-      tool('🗑', 'Padam', removeSel, 'danger'));
+      tool('split', 'Belah', splitAt),
+      tool('trimL', 'Potong awal', () => trimTo('l')),
+      tool('trimR', 'Potong hujung', () => trimTo('r')),
+      img ? null : tool('volume', 'Bunyi', () => clipAudioSheet(it)),
+      img ? null : tool('speed', 'Laju', () => speedSheet(it)),
+      tool('crop', 'Ubah bentuk', () => transformSheet(it)),
+      tool('moveL', 'Alih kiri', () => moveClip(-1)),
+      tool('moveR', 'Alih kanan', () => moveClip(1)),
+      tool('copy', 'Salin', duplicate),
+      tool('trash', 'Padam', removeSel, 'danger'));
   } else if (sel.kind === 'layer') {
     tb.append(
-      tool('✎', 'Edit', () => (it.kind === 'text' ? textSheet(it) : imageSheet(it))),
-      tool('⇤', 'Mula sini', () => trimTo('l')),
-      tool('⇥', 'Tamat sini', () => trimTo('r')),
-      it.full ? null : tool('✂', 'Belah', splitAt),
-      tool('⧉', 'Salin', duplicate),
-      tool('🗑', 'Padam', removeSel, 'danger'));
+      tool('edit', 'Edit', () => (it.kind === 'text' ? textSheet(it) : imageSheet(it))),
+      tool('trimL', 'Mula sini', () => trimTo('l')),
+      tool('trimR', 'Tamat sini', () => trimTo('r')),
+      it.full ? null : tool('split', 'Belah', splitAt),
+      tool('copy', 'Salin', duplicate),
+      tool('trash', 'Padam', removeSel, 'danger'));
   } else if (sel.kind === 'cue') {
     tb.append(
-      tool('✎', 'Edit', () => cueSheet(it)),
-      tool('⇤', 'Mula sini', () => trimTo('l')),
-      tool('⇥', 'Tamat sini', () => trimTo('r')),
-      tool('🎨', 'Gaya', () => subsSheet()),
-      tool('🗑', 'Padam', removeSel, 'danger'));
+      tool('edit', 'Edit', () => cueSheet(it)),
+      tool('trimL', 'Mula sini', () => trimTo('l')),
+      tool('trimR', 'Tamat sini', () => trimTo('r')),
+      tool('style', 'Gaya sari kata', () => subsSheet()),
+      tool('trash', 'Padam', removeSel, 'danger'));
   } else if (sel.kind === 'music') {
     tb.append(
-      tool('🔊', 'Bunyi', () => musicSheet(it)),
-      tool('✂', 'Belah', splitAt),
-      tool('⇤', 'Potong awal', () => trimTo('l')),
-      tool('⇥', 'Potong hujung', () => trimTo('r')),
-      tool('↦', 'Alih ke sini', moveHere),
-      tool('🗑', 'Padam', removeSel, 'danger'));
+      tool('volume', 'Bunyi', () => musicSheet(it)),
+      tool('split', 'Belah', splitAt),
+      tool('trimL', 'Potong awal', () => trimTo('l')),
+      tool('trimR', 'Potong hujung', () => trimTo('r')),
+      tool('moveHere', 'Alih ke sini', moveHere),
+      tool('trash', 'Padam', removeSel, 'danger'));
   }
 }
 
@@ -920,7 +966,13 @@ async function main() {
   await loadFonts('./fonts/');
   player = new Player($('#preview'), $('#mediaHost'));
   tl = new Timeline($('#timeline'));
-  player.onTime = t => { $('#tNow').textContent = fmtTime(t); if (player.playing) tl.setTime(t); };
+  const dbg = /[?&]semak\b/.test(location.search);
+  player.onTime = t => {
+    $('#tNow').textContent = fmtTime(t) + (dbg ? ' [' + (player.actx?.state || '-') + ' ' + player.main.nodes.size + ' ' + (player.main.played || 0) + ']' : '');
+    if (player.playing) tl.setTime(t);
+  };
+  // semakan sahaja (?semak): tekan masa untuk lompat 5 minit ke depan
+  if (dbg) $('#tNow').addEventListener('click', e => { const t = e.shiftKey ? 7 : (player.T + 300) % Math.max(1, player.total); if (player.playing) player.seek(t); else { player.seek(t); tl.setTime(t); } });
   player.onState = on => { $('#btnPlay').textContent = on ? '❚❚' : '▶'; };
   tl.onSeek = t => { if (player.playing) player.pause(); player.seek(t); };
   tl.onSelect = s => { sel = s; refresh(); };
