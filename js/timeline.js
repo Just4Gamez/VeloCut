@@ -118,6 +118,7 @@ export class Timeline {
       }
       html += '</div>';
     }
+    if (this.snapAt != null) html += `<div class="snap-line" style="left:${this.x(this.snapAt)}px"></div>`;
     this.tracks.innerHTML = html;
     this.root.style.setProperty('--tl-h', Math.min(260, Math.max(150, 20 + this.tracks.scrollHeight + 50)) + 'px');
     this.inner.style.width = width + 'px';

@@ -76,11 +76,12 @@ button{font:inherit;color:inherit;border:none;background:none;cursor:pointer}
 .item.sub{background:var(--c-sub-bg);color:#fff;border-color:#c08422;font-weight:500;font-size:12px}
 .item.video{background:#7a3a8c;color:#fff;border-color:#b06ac4}
 .item.music{background:var(--c-mus-bg);color:var(--c-mus);border-color:#3aa0cf}
-.item.sel{border-color:#fff!important;touch-action:none;border-color:var(--pink)!important;box-shadow:0 0 0 2px var(--pink);z-index:3}
+.item.sel{border-color:#fff!important;touch-action:none;border-color:var(--pink)!important;box-shadow:0 0 0 2px var(--pink);z-index:3;overflow:visible}
 .handle{position:absolute;top:-2px;bottom:-2px;width:22px;background:var(--pink);z-index:4;display:none;touch-action:none;align-items:center;justify-content:center;color:#fff;font-size:14px;font-weight:900}
 .item.sel .handle{display:flex}
-.handle.l{left:-2px;border-radius:8px 0 0 8px}
-.handle.r{right:-2px;border-radius:0 8px 8px 0}
+.handle.l{left:-24px;border-radius:8px 0 0 8px}
+.handle.r{right:-24px;border-radius:0 8px 8px 0}
+.snap-line{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#ffd400;z-index:6;pointer-events:none}
 .playhead{position:absolute;top:0;bottom:0;left:50%;width:3px;margin-left:-1.5px;background:#ffffff;pointer-events:none;z-index:5;box-shadow:0 0 0 1px #071d33}
 .playhead::before{content:"";position:absolute;top:0;left:-6px;border:7.5px solid transparent;border-top:9px solid #ffffff}
 .tl-zoom{position:absolute;right:6px;bottom:6px;display:flex;gap:6px;z-index:6}

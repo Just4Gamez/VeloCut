@@ -20,7 +20,7 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 
-export const APP_VERSION = '1.8.0';
+export const APP_VERSION = '1.8.1';
 // ---------------- tetapan (disimpan dalam telefon) ----------------
 const KEY_SET = 'vc.settings';
 const SET_DEFAULT = { size: 'auto', autoFill: true, exRes: 'auto', exQ: 'auto', exFps: 'auto', wmText: 'ATINY SARANGHAE', font: 'Poppins' };
@@ -188,6 +188,8 @@ async function openProject(id) {
   try { p = JSON.parse(localStorage.getItem(KEY_P(id))); } catch { }
   if (!p) { toast('Projek tidak dapat dibuka.'); return; }
   P = p; hist = []; histI = -1; sel = null;
+  // potong teks/gambar yang terlebih dari hujung video (projek lama)
+  { const tot = totalDur(P); if (tot > 0) for (const L of P.layers) if (!L.full && L.end > tot + 0.01 && L.start < tot) L.end = tot; }
   enterEditor();
   const used = usedMedia(P);
   let missing = Object.values(P.media).filter(m => used.has(m.id) && !files.has(m.id));
@@ -456,13 +458,15 @@ function onTlEdit(kind, id, side, dt) {
     const m = P.media[it.media];
     if (side === 'm') { const d = o.end - o.start; it.start = Math.max(0, snapMove(o.start + dt, d)); it.end = it.start + d; }
     else if (side === 'l') { const d = Math.max(-(o.in || 0), Math.min(o.end - o.start - 0.2, snapT(o.start + dt) - o.start)); it.start = Math.max(0, o.start + d); it.in = (o.in || 0) + (it.start - o.start); }
-    else it.end = Math.max(o.start + 0.2, Math.min(o.start + m.duration - (o.in || 0), snapT(o.end + dt)));
+    else it.end = Math.max(o.start + 0.2, Math.min(o.start + m.duration - (o.in || 0), totalDur(P), snapT(o.end + dt)));
   } else {
+    // teks, gambar dan sari kata tidak boleh melebihi hujung video
     const tot = totalDur(P);
-    if (side === 'm') { const d = o.end - o.start; it.start = Math.max(0, Math.min(tot - 0.1, snapMove(o.start + dt, d))); it.end = it.start + d; }
+    if (side === 'm') { const d = Math.min(o.end - o.start, tot); it.start = Math.max(0, Math.min(tot - d, snapMove(o.start + dt, d))); it.end = it.start + d; }
     else if (side === 'l') it.start = Math.max(0, Math.min(o.end - 0.1, snapT(o.start + dt)));
-    else it.end = Math.max(o.start + 0.1, snapT(o.end + dt));
+    else it.end = Math.min(tot, Math.max(o.start + 0.1, snapT(o.end + dt)));
   }
+  tl.snapAt = lastSnap;
   tl.render(); player.setProject(P);
 }
 // Lekat (snap) pada hujung video, kepala main dan tepi item lain bila hujung item ditarik dekat
@@ -474,18 +478,22 @@ function snapPoints(kind, id) {
   if (kind === 'cue') for (const c of P.subs.cues) if (c.id !== id) pts.push(c.start, c.end);
   return pts;
 }
-function snapT(t) {
+function findSnap(t) {
   const th = 14 / tl.pps; let best = t, bd = th;
   for (const s of snapPts || []) { const d = Math.abs(s - t); if (d < bd) { bd = d; best = s; } }
-  if (best !== t && lastSnap !== best) { lastSnap = best; try { navigator.vibrate?.(8); } catch { } }
-  if (best === t) lastSnap = null;
   return best;
 }
-function snapMove(start, len) {
-  const a = snapT(start); if (a !== start) return a;
-  const b = snapT(start + len); return b !== start + len ? b - len : start;
+function markSnap(at) {
+  if (at != null && lastSnap !== at) { try { navigator.vibrate?.(8); } catch { } }
+  lastSnap = at;
 }
-function onTlEditEnd(kind) { dragOrig = null; snapPts = null; if (kind === 'cue') P.subs.cues.sort((a, b) => a.start - b.start); commit(); }
+function snapT(t) { const b = findSnap(t); markSnap(b !== t ? b : null); return b; }
+function snapMove(start, len) {
+  const a = findSnap(start); if (a !== start) { markSnap(a); return a; }
+  const b = findSnap(start + len); if (b !== start + len) { markSnap(b); return b - len; }
+  markSnap(null); return start;
+}
+function onTlEditEnd(kind) { dragOrig = null; snapPts = null; lastSnap = null; tl.snapAt = null; if (kind === 'cue') P.subs.cues.sort((a, b) => a.start - b.start); commit(); }
 
 // ---------------- bar alat ----------------
 // Ikon bar bawah (garis, satu gaya). Tiada tulisan; tekan lama untuk lihat nama butang.
