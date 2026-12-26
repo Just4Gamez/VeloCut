@@ -72,6 +72,7 @@ button{font:inherit;color:inherit;border:none;background:none;cursor:pointer}
 .item.clip .badge{position:absolute;left:4px;bottom:3px;background:rgba(0,0,0,.6);color:#fff;font-size:11px;padding:1px 5px;border-radius:6px;pointer-events:none}
 .item.text{background:var(--c-text-bg);color:var(--c-text);border-color:#7d6ae0}
 .item.image{background:var(--c-img-bg);color:var(--c-img);border-color:#22a386}
+.item.sel{touch-action:none}
 .item.sub{background:var(--c-sub-bg);color:#fff;border-color:#c08422;font-weight:500;font-size:12px}
 .item.video{background:#7a3a8c;color:#fff;border-color:#b06ac4}
 .item.music{background:var(--c-mus-bg);color:var(--c-mus);border-color:#3aa0cf}

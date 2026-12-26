@@ -133,19 +133,26 @@ export class Timeline {
       const kind = it.dataset.kind;
       if (!h && kind === 'clip') return; // klip dialih guna butang
       if (!h && it.querySelector('.handle') === null && kind === 'layer') return; // lapisan sepanjang video
-      drag = { kind, id: it.dataset.id, side: h ? (h.classList.contains('l') ? 'l' : 'r') : 'm', x0: e.clientX, moved: false };
-      it.setPointerCapture(e.pointerId);
+      if (drag) end();
+      drag = { kind, id: it.dataset.id, side: h ? (h.classList.contains('l') ? 'l' : 'r') : 'm', x0: e.clientX, pid: e.pointerId, moved: false };
+      // Tangkap pada trek (bukan item), sebab item dilukis semula semasa diseret.
+      // Tanpa ini, angkat jari boleh tidak dikesan dan masa sari kata berubah lagi kemudian.
+      try { this.tracks.setPointerCapture(e.pointerId); } catch { }
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
       e.preventDefault();
     });
-    this.tracks.addEventListener('pointermove', e => {
-      if (!drag) return;
+    const move = e => {
+      if (!drag || e.pointerId !== drag.pid) return;
       const dt = (e.clientX - drag.x0) / this.pps;
       if (Math.abs(e.clientX - drag.x0) > 3) drag.moved = true;
       if (drag.moved) this.onEdit(drag.kind, drag.id, drag.side, dt);
-    });
-    const end = () => { if (drag) { if (drag.moved) this.onEditEnd(drag.kind, drag.id); drag = null; } };
-    this.tracks.addEventListener('pointerup', end);
-    this.tracks.addEventListener('pointercancel', end);
+    };
+    const end = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      const d = drag; drag = null;
+      if (d) { if (d.moved) this.onEditEnd(d.kind, d.id); else this.onEditCancel?.(); }
+    };
+    const up = e => { if (drag && e.pointerId === drag.pid) end(); };
   }
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

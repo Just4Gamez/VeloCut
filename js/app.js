@@ -5,6 +5,7 @@ import { files, bitmaps, thumbs, probe, makeThumbs, matchFile, loadBitmap, detec
 import { Player, forgetUrl } from './player.js';
 import { Timeline } from './timeline.js';
 import { exportVideo, checkSupport, storageInfo, clearOutput } from './export.js';
+import { storeOk, saveMedia, loadMedia, storedIds, dropMedia, storedBytes, askPersist } from './store.js';
 
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, ...kids) => {
@@ -19,7 +20,7 @@ const el = (tag, attrs = {}, ...kids) => {
   return e;
 };
 
-export const APP_VERSION = '1.7.0';
+export const APP_VERSION = '1.8.0';
 // ---------------- tetapan (disimpan dalam telefon) ----------------
 const KEY_SET = 'vc.settings';
 const SET_DEFAULT = { size: 'auto', autoFill: true, exRes: 'auto', exQ: 'auto', exFps: 'auto', wmText: 'ATINY SARANGHAE', font: 'Poppins' };
@@ -141,6 +142,7 @@ function showHome() {
             if (!ok) return;
             try { localStorage.removeItem(KEY_P(it.id)); } catch { }
             saveIndex(loadIndex().filter(x => x.id !== it.id)); showHome();
+            saveQ = saveQ.then(cleanStored);
           });
         }
       }, 'Padam')));
@@ -181,14 +183,30 @@ async function newProjectFlow() {
   await addClipFiles(fl);
 }
 
-function openProject(id) {
+async function openProject(id) {
   let p;
   try { p = JSON.parse(localStorage.getItem(KEY_P(id))); } catch { }
   if (!p) { toast('Projek tidak dapat dibuka.'); return; }
   P = p; hist = []; histI = -1; sel = null;
   enterEditor();
   const used = usedMedia(P);
-  const missing = Object.values(P.media).filter(m => used.has(m.id) && !files.has(m.id));
+  let missing = Object.values(P.media).filter(m => used.has(m.id) && !files.has(m.id));
+  if (missing.length && storeOk) {
+    // ambil fail yang disimpan dalam app
+    toast('Membuka fail projek…', 30000);
+    let got = 0;
+    for (const m of missing) {
+      const f = await loadMedia(m.id);
+      if (!P || P.id !== id) return;
+      if (!f) continue;
+      files.set(m.id, f); forgetUrl(m.id); got++;
+      if (m.type === 'image') { try { bitmaps.set(m.id, await loadBitmap(f)); } catch { } }
+      makeThumbs(m, throttle(() => tl.render(), 400)).then(() => { tl.render(); if (P && P.id === id) persist(); });
+    }
+    $('#toast').classList.add('hidden');
+    missing = missing.filter(m => !files.has(m.id));
+    if (got) { refresh(); player.seek(player.T, true); }
+  }
   if (missing.length) setTimeout(() => relinkSheet(missing), 300);
 }
 
@@ -222,11 +240,35 @@ async function smartFill(c, quiet) {
     if (!quiet) $('#toast').classList.add('hidden');
   }
 }
+// Simpan salinan fail dalam app (satu demi satu, di belakang) supaya projek dibuka semula tanpa pilih fail
+let saveQ = Promise.resolve(), askedPersist = false;
+function keepFile(m, file) {
+  if (!storeOk || !file) return;
+  saveQ = saveQ.then(async () => {
+    if (!askedPersist) { askedPersist = true; await askPersist(); }
+    const big = file.size > 40e6;
+    if (big) toast('Menyimpan video dalam app, supaya tak perlu pilih semula nanti…', 120000);
+    const r = await saveMedia(m.id, file);
+    if (r === true) { if (big) toast('Video disimpan dalam app'); }
+    else if (r === 'space') toast('Ruang telefon tidak cukup untuk simpan fail ini dalam app. Bila buka projek semula, pilih fail sekali lagi.', 7000);
+    else toast('Fail tidak dapat disimpan dalam app. Bila buka projek semula, pilih fail sekali lagi.', 7000);
+  }).catch(e => console.warn(e));
+}
+// Buang fail tersimpan yang tiada projek guna lagi
+async function cleanStored() {
+  if (!storeOk) return;
+  const keep = new Set(P ? Object.keys(P.media) : []);
+  for (const it of loadIndex()) {
+    try { const p = JSON.parse(localStorage.getItem(KEY_P(it.id))); for (const id of Object.keys(p?.media || {})) keep.add(id); } catch { }
+  }
+  const ids = await storedIds();
+  await dropMedia(ids.filter(id => !keep.has(id)));
+}
 async function probeMany(fl) {
   const out = [];
   for (let i = 0; i < fl.length; i++) {
     toast(`Membaca fail ${i + 1}/${fl.length}…`, 60000);
-    try { out.push(await probe(fl[i])); }
+    try { const m = await probe(fl[i]); out.push(m); keepFile(m, fl[i]); }
     catch (e) { console.error(e); toast(`${fl[i].name}: ${e.message || 'tidak dapat dibaca'}`, 5000); await sleep(2500); }
   }
   $('#toast').classList.add('hidden');
@@ -398,7 +440,7 @@ let dragOrig = null;
 function onTlEdit(kind, id, side, dt) {
   const it = kind === 'clip' ? P.clips.find(c => c.id === id) : kind === 'layer' ? P.layers.find(c => c.id === id) : kind === 'cue' ? P.subs.cues.find(c => c.id === id) : P.music.find(c => c.id === id);
   if (!it) return;
-  if (!dragOrig) dragOrig = { ...it };
+  if (!dragOrig) { dragOrig = { ...it }; snapPts = snapPoints(kind, id); lastSnap = null; }
   const o = dragOrig;
   if (kind === 'clip') {
     const m = P.media[it.media], sp = it.speed || 1;
@@ -406,24 +448,44 @@ function onTlEdit(kind, id, side, dt) {
     else if (side === 'l') it.in = Math.max(0, Math.min(o.out - 0.2, o.in + dt * sp));
     else if (side === 'r') it.out = Math.min(m.duration, Math.max(o.in + 0.2, o.out + dt * sp));
   } else if (kind === 'music') {
-    const m = P.media[it.media];
-    if (side === 'm') it.start = Math.max(0, o.start + dt);
-    else if (side === 'l') { const d = Math.max(-o.in, Math.min(o.out - o.in - 0.2, dt)); it.start = Math.max(0, o.start + d); it.in = o.in + (it.start - o.start); }
-    else it.out = Math.min(m.duration, Math.max(o.in + 0.2, o.out + dt));
+    const m = P.media[it.media], len = o.out - o.in;
+    if (side === 'm') it.start = Math.max(0, snapMove(o.start + dt, len));
+    else if (side === 'l') { const d = Math.max(-o.in, Math.min(len - 0.2, snapT(o.start + dt) - o.start)); it.start = Math.max(0, o.start + d); it.in = o.in + (it.start - o.start); }
+    else it.out = Math.min(m.duration, Math.max(o.in + 0.2, snapT(o.start + len + dt) - o.start + o.in));
   } else if (kind === 'layer' && it.kind === 'video') {
     const m = P.media[it.media];
-    if (side === 'm') { const d = o.end - o.start; it.start = Math.max(0, o.start + dt); it.end = it.start + d; }
-    else if (side === 'l') { const d = Math.max(-(o.in || 0), Math.min(o.end - o.start - 0.2, dt)); it.start = Math.max(0, o.start + d); it.in = (o.in || 0) + (it.start - o.start); }
-    else it.end = Math.max(o.start + 0.2, Math.min(o.start + m.duration - (o.in || 0), o.end + dt));
+    if (side === 'm') { const d = o.end - o.start; it.start = Math.max(0, snapMove(o.start + dt, d)); it.end = it.start + d; }
+    else if (side === 'l') { const d = Math.max(-(o.in || 0), Math.min(o.end - o.start - 0.2, snapT(o.start + dt) - o.start)); it.start = Math.max(0, o.start + d); it.in = (o.in || 0) + (it.start - o.start); }
+    else it.end = Math.max(o.start + 0.2, Math.min(o.start + m.duration - (o.in || 0), snapT(o.end + dt)));
   } else {
     const tot = totalDur(P);
-    if (side === 'm') { const d = o.end - o.start; it.start = Math.max(0, Math.min(tot - 0.1, o.start + dt)); it.end = it.start + d; }
-    else if (side === 'l') it.start = Math.max(0, Math.min(o.end - 0.1, o.start + dt));
-    else it.end = Math.max(o.start + 0.1, o.end + dt);
+    if (side === 'm') { const d = o.end - o.start; it.start = Math.max(0, Math.min(tot - 0.1, snapMove(o.start + dt, d))); it.end = it.start + d; }
+    else if (side === 'l') it.start = Math.max(0, Math.min(o.end - 0.1, snapT(o.start + dt)));
+    else it.end = Math.max(o.start + 0.1, snapT(o.end + dt));
   }
   tl.render(); player.setProject(P);
 }
-function onTlEditEnd(kind) { dragOrig = null; if (kind === 'cue') P.subs.cues.sort((a, b) => a.start - b.start); commit(); }
+// Lekat (snap) pada hujung video, kepala main dan tepi item lain bila hujung item ditarik dekat
+let snapPts = null, lastSnap = null;
+function snapPoints(kind, id) {
+  const pts = [0, totalDur(P), player.T, ...clipStarts(P)];
+  for (const L of P.layers) if (L.id !== id && !L.full) pts.push(L.start, L.end);
+  for (const a of P.music) if (a.id !== id) pts.push(a.start, a.start + a.out - a.in);
+  if (kind === 'cue') for (const c of P.subs.cues) if (c.id !== id) pts.push(c.start, c.end);
+  return pts;
+}
+function snapT(t) {
+  const th = 14 / tl.pps; let best = t, bd = th;
+  for (const s of snapPts || []) { const d = Math.abs(s - t); if (d < bd) { bd = d; best = s; } }
+  if (best !== t && lastSnap !== best) { lastSnap = best; try { navigator.vibrate?.(8); } catch { } }
+  if (best === t) lastSnap = null;
+  return best;
+}
+function snapMove(start, len) {
+  const a = snapT(start); if (a !== start) return a;
+  const b = snapT(start + len); return b !== start + len ? b - len : start;
+}
+function onTlEditEnd(kind) { dragOrig = null; snapPts = null; if (kind === 'cue') P.subs.cues.sort((a, b) => a.start - b.start); commit(); }
 
 // ---------------- bar alat ----------------
 // Ikon bar bawah (garis, satu gaya). Tiada tulisan; tekan lama untuk lihat nama butang.
@@ -446,6 +508,7 @@ const ICONS = {
   moveL: '<rect x="12" y="6" width="10" height="12" rx="2"/><path d="M9 12H2M5.5 8.5L2 12l3.5 3.5"/>',
   moveR: '<rect x="2" y="6" width="10" height="12" rx="2"/><path d="M15 12h7M18.5 8.5L22 12l-3.5 3.5"/>',
   copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  trashAll: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/><path d="M9.5 10.5l5 6M14.5 10.5l-5 6"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14M10 11v6M14 11v6"/>',
   edit: '<path d="M16.5 3.5l4 4L8 20H4v-4L16.5 3.5z"/><path d="M13.5 6.5l4 4"/>',
   style: '<path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-.9-.7-1.4-.7-2.3 0-1 .8-1.7 1.8-1.7H17a4 4 0 0 0 4-4C21 6.7 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10.5" cy="7" r="1.2"/><circle cx="15" cy="7.5" r="1.2"/>',
@@ -520,7 +583,8 @@ function renderToolbar() {
       tool('trimL', 'Mula sini', () => trimTo('l')),
       tool('trimR', 'Tamat sini', () => trimTo('r')),
       tool('style', 'Gaya sari kata', () => subsSheet()),
-      tool('trash', 'Padam', removeSel, 'danger'));
+      tool('trash', 'Padam baris ini', removeSel, 'danger'),
+      tool('trashAll', 'Padam semua sari kata', deleteAllSubs, 'danger'));
   } else if (sel.kind === 'music') {
     tb.append(
       tool('volume', 'Bunyi', () => musicSheet(it)),
@@ -832,6 +896,13 @@ function cueSheet(c) {
     b.append(el('div', { class: 'btn-row' }, el('button', { class: 'chip', onclick: nud('end', -0.1) }, 'Tamat −0.1'), el('button', { class: 'chip', onclick: nud('end', 0.1) }, 'Tamat +0.1')));
   }, { subSample: true, subject: 'subs', onClose: () => P.subs.cues.sort((a, b) => a.start - b.start) });
 }
+async function deleteAllSubs() {
+  const n = P.subs.cues.length; if (!n) return;
+  if (!(await askConfirm(`Padam semua ${n} baris sari kata?`, 'Boleh tekan Buat asal jika tersilap.', 'Padam semua'))) return;
+  closeSheet(true);
+  P.subs.cues = []; if (sel?.kind === 'cue') sel = null;
+  commit(); toast('Semua sari kata dipadam');
+}
 function subsSheet() {
   if (needClips()) return;
   const S = P.subs;
@@ -842,11 +913,15 @@ function subsSheet() {
       return;
     }
     b.append(el('p', { class: 'note' }, `${S.cues.length} baris${S.name ? ' · ' + S.name : ''}`));
+    b.append(el('div', { class: 'btn-row' },
+      el('button', { class: 'chip', onclick: async () => { closeSheet(true); await importSrt(true); subsSheet(); } }, 'Tukar fail .srt'),
+      el('button', { class: 'chip', style: 'color:#ff8a8a', onclick: deleteAllSubs }, 'Padam semua sari kata')));
     b.append(switchRow('Tunjuk sari kata', S.on, v => { S.on = v; dirty(); tl.render(); }));
     b.append(field('Saiz tulisan', slider(28, 100, 1, S.style.size, x => Math.round(x) + (x === 52 ? ' (asal)' : ''), x => { S.style.size = x; dirty(); }, () => S.style.size)));
     b.append(field('Kedudukan (tinggi rendah)', slider(40, 99, 0.5, +(S.style.bottom * 100).toFixed(1), x => (Math.abs(x - 73.2) < 0.3 ? 'asal' : x.toFixed(0) + '%'), x => { S.style.bottom = x / 100; dirty(); }, () => +(S.style.bottom * 100).toFixed(1))));
     b.append(el('p', { class: 'note' }, 'Atau seret sari kata pada video untuk alih tinggi rendah. Dua jari untuk besar kecil.'));
     b.append(field('Kegelapan jalur', slider(0, 100, 1, Math.round(S.style.alpha * 100), x => x + '%', x => { S.style.alpha = x / 100; dirty(); })));
+    b.append(field('Baris paling banyak', chips([[2, '2 baris'], [3, '3 baris']], S.style.lines || 3, v => { S.style.lines = v; dirty(); })));
     b.append(field('Fon', chips(FONTS.slice(0, 4).map(f => [f.id, f.label]), S.style.font, v => { S.style.font = v; dirty(); })));
     b.append(el('button', { class: 'chip', onclick: () => { S.style = { ...SUB_DEFAULT }; subsSheet(); dirty(); } }, '↺ Kembali ke gaya asal'));
     const off = el('span', { class: 'val', style: 'min-width:80px' }, '0.0 s'); let shift = 0;
@@ -859,9 +934,7 @@ function subsSheet() {
     for (const c of S.cues) list.append(el('button', { class: 'cue' + (cur && cur.id === c.id ? ' on' : ''), onclick: () => { player.seek(c.start + 0.01); tl.setTime(player.T); sel = { kind: 'cue', id: c.id }; closeSheet(); } }, el('b', {}, fmtTime(c.start)), c.text.replace(/\n/g, ' ')));
     b.append(field('Senarai (tekan untuk pergi)', list));
     b.append(el('div', { class: 'btn-row' },
-      el('button', { class: 'chip', onclick: async () => { closeSheet(true); await importSrt(true); subsSheet(); } }, 'Tukar fail .srt'),
       el('button', { class: 'chip', onclick: () => { const a = el('a', { href: URL.createObjectURL(new Blob([toSrt(S.cues)], { type: 'application/x-subrip' })), download: (S.name || 'sari-kata.srt').replace(/(\.srt)?$/i, '_edit.srt') }); a.click(); } }, '⬇ Simpan .srt')));
-    b.append(el('button', { class: 'chip', style: 'color:#c81e1e', onclick: async () => { if (await askConfirm('Padam semua sari kata?', '', 'Padam')) { S.cues = []; sel = null; sheetDirty = true; closeSheet(); } } }, 'Padam semua sari kata'));
   }, { subSample: true, subject: 'subs' });
 }
 function projectSheet() {
@@ -885,9 +958,12 @@ function relinkSheet(missing) {
       class: 'big-btn primary', onclick: async () => {
         const fl = await pick('#pickRelink'); let n = 0;
         for (const f of fl) {
-          const m = missing.find(x => !files.has(x.id) && matchFile(x, f)) || missing.find(x => !files.has(x.id) && x.name === f.name);
+          let m = missing.find(x => !files.has(x.id) && matchFile(x, f)) || missing.find(x => !files.has(x.id) && x.name === f.name);
+          // satu fail tinggal dan satu dipilih: terima walaupun nama berubah
+          const left1 = missing.filter(x => !files.has(x.id));
+          if (!m && fl.length === 1 && left1.length === 1) m = left1[0];
           if (!m) continue;
-          files.set(m.id, f); forgetUrl(m.id); n++;
+          files.set(m.id, f); forgetUrl(m.id); n++; keepFile(m, f);
           if (m.type === 'image') bitmaps.set(m.id, await loadBitmap(f));
           makeThumbs(m, throttle(() => tl.render(), 400)).then(() => { tl.render(); persist(); });
         }
@@ -928,6 +1004,16 @@ function settingsSheet() {
       await clearOutput();
       toast('Cache dikosongkan'); settingsSheet();
     } }, 'Kosongkan cache'));
+    if (storeOk) {
+      const sv = el('p', { class: 'note' }, 'Fail video yang disimpan dalam app: mengira…');
+      storedBytes().then(n => { sv.textContent = `Fail video yang disimpan dalam app: ${fmtBytes(n)}. Projek dibuka semula tanpa perlu pilih fail.`; });
+      b.append(sv);
+      b.append(el('button', { class: 'chip', onclick: async () => {
+        if (!(await askConfirm('Buang fail video yang disimpan?', 'Projek tidak dipadam, tetapi bila dibuka nanti awak perlu pilih fail video sekali lagi.', 'Buang'))) return;
+        await saveQ; await dropMedia(await storedIds());
+        toast('Fail video tersimpan dibuang'); settingsSheet();
+      } }, 'Buang fail video tersimpan'));
+    }
     b.append(el('h4', { class: 'set-h' }, 'Kemas kini'));
     const vs = el('p', { class: 'note' }, `Versi ${APP_VERSION}`);
     b.append(vs);
@@ -1202,6 +1288,7 @@ async function main() {
   });
   setupStageTouch();
   clearOutput();
+  setTimeout(() => { saveQ = saveQ.then(cleanStored); }, 8000);
   showHome();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => { });
   window.__vc = { get P() { return P; }, player, tl, get sel() { return sel; } };

@@ -130,7 +130,7 @@ function wrapTextRaw(ctx, text, maxW, maxLines) {
 // ---------- sari kata gaya jalur hitam ----------
 // Ukuran asal dari contoh Honey (1080x1920): fon 52px, jarak baris 69px,
 // jalur bawah y=1406, alfa 0.64, lebar teks maks 800px.
-export const SUB_DEFAULT = { size: 52, bottom: 1406 / 1920, alpha: 0.64, font: 'Roboto', color: '#ffffff' };
+export const SUB_DEFAULT = { size: 52, bottom: 1406 / 1920, alpha: 0.64, font: 'Roboto', color: '#ffffff', lines: 3 };
 
 export function unitOf(W, H) { return Math.min(W, H) / 1080; }
 
@@ -139,11 +139,12 @@ export function layoutSub(ctx, W, H, text, style) {
   let fs = style.size * u;
   const maxW = Math.min(800 * u * (style.size / 52), W - 60 * u);
   let lines;
+  const maxL = style.lines || 3; // sari kata panjang boleh jadi 3 baris supaya tulisan tidak mengecil
   for (let tries = 0; tries < 8; tries++) {
     ctx.font = fontCss(style.font, fs);
-    lines = wrapText(ctx, text, maxW, 2);
-    if (lines.length <= 2) break;
-    fs *= 0.93; // kecilkan sedikit supaya muat 2 baris
+    lines = wrapText(ctx, text, maxW, maxL);
+    if (lines.length <= maxL) break;
+    fs *= 0.93; // kecilkan sedikit supaya muat
   }
   ctx.font = fontCss(style.font, fs);
   const pitch = fs * 69 / 52, padBot = fs * 17 / 52, padTop = fs * 18 / 52, cap = fs * 0.711;
